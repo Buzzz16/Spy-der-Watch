@@ -1,0 +1,98 @@
+[
+  {
+    "event_id": "AU-268922B7DFC2",
+    "timestamp": "2026-11-16T09:26:42Z",
+    "username": "system",
+    "role": "system",
+    "action": "SYSTEM_BOOT",
+    "resource": "FASTAPI_BACKEND",
+    "status": "SUCCESS",
+    "ip_address": "127.0.0.1",
+    "details": {
+      "version": "2.2.0"
+    },
+    "prev_hash": "GENESIS_BLOCK_NIST_800_53",
+    "hmac_signature": "a87ef8cbd7ab244ef40112e7b1109c9929a6f44a068dbf89e423a3ea982bdd46"
+  },
+  {
+    "event_id": "AU-BA504B353130",
+    "timestamp": "2026-11-16T09:26:42Z",
+    "username": "system",
+    "role": "system",
+    "action": "SECURITY_INIT",
+    "resource": "NIST_CONTROLS",
+    "status": "SUCCESS",
+    "ip_address": "127.0.0.1",
+    "details": {
+      "frameworks": [
+        "NIST SP 800-53",
+        "ISO 27001"
+      ]
+    },
+    "prev_hash": "a87ef8cbd7ab244ef40112e7b1109c9929a6f44a068dbf89e423a3ea982bdd46",
+    "hmac_signature": "debe4d0757f6a3371212d410ecaa46fea59d5350086ec30cbd75745369f364a1"
+  },
+  {
+    "event_id": "AU-7CAA125750A7",
+    "timestamp": "2026-11-16T09:36:35Z",
+    "username": "TEST_ACTION",
+    "role": "SYSTEM",
+    "action": "admin",
+    "resource": "admin",
+    "status": "SUCCESS",
+    "ip_address": "127.0.0.1",
+    "details": {
+      "test": true
+    },
+    "prev_hash": "debe4d0757f6a3371212d410ecaa46fea59d5350086ec30cbd75745369f364a1",
+    "hmac_signature": "b516b5d82aa06851053094223f7e9db42d629334f3dac6dd4898b1acc0e9e7df"
+  },
+  {
+    "event_id": "AU-5BF34EAD0CF3",
+    "timestamp": "2026-11-16T09:36:35Z",
+    "username": "admin",
+    "role": "admin",
+    "action": "BACKUP_CREATED",
+    "resource": "backup/BKP-BANDUNG-20261116_093635",
+    "status": "SUCCESS",
+    "ip_address": "127.0.0.1",
+    "details": {
+      "checksum": "9fbb65bfd2fde667759c7fa5cbaea782d0d4162bff34427256e307f74071e255",
+      "file": "BKP-BANDUNG-20261116_093635.json"
+    },
+    "prev_hash": "b516b5d82aa06851053094223f7e9db42d629334f3dac6dd4898b1acc0e9e7df",
+    "hmac_signature": "b96e3020c663ffe4cd4a5597d9c667fd919b2946cee6f67215cde012d07c1bd4"
+  },
+  {
+    "event_id": "AU-664EADF27A04",
+    "timestamp": "2026-11-16T09:36:38Z",
+    "username": "admin",
+    "role": "admin",
+    "action": "BACKUP_CREATED",
+    "resource": "backup/BKP-BANDUNG-20261116_093638",
+    "status": "SUCCESS",
+    "ip_address": "127.0.0.1",
+    "details": {
+      "checksum": "c029b85702c6a6112e78bc520232c439060d22cdf37c5a2fc2427f959a68a1a5",
+      "file": "BKP-BANDUNG-20261116_093638.json"
+    },
+    "prev_hash": "b96e3020c663ffe4cd4a5597d9c667fd919b2946cee6f67215cde012d07c1bd4",
+    "hmac_signature": "d26da7faf74c103ed051589266c23185c5eb7b6c0b30f0e4f8d0994e3bb7e0c4"
+  },
+  {
+    "event_id": "AU-EE30251E9F62",
+    "timestamp": "2026-11-16T09:38:29Z",
+    "username": "admin",
+    "role": "admin",
+    "action": "BACKUP_CREATED",
+    "resource": "backup/BKP-BANDUNG-20261116_093829",
+    "status": "SUCCESS",
+    "ip_address": "127.0.0.1",
+    "details": {
+      "checksum": "0a51c074e5ce2e3b9912239cd7a414e7164de085b498e7fa0831c43085806f1e",
+      "file": "BKP-BANDUNG-20261116_093829.json"
+    },
+    "prev_hash": "d26da7faf74c103ed051589266c23185c5eb7b6c0b30f0e4f8d0994e3bb7e0c4",
+    "hmac_signature": "3dd682993a1ee458bb6eecc3467f09fa20c531fb1970506fe329f3e8e970eb9a"
+  }
+]

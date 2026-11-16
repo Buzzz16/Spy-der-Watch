@@ -1,0 +1,249 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-obsidian: #060913;
+  --bg-navy: #0b1120;
+  --bg-panel: #111c35;
+  --border-slate: #1e293b;
+  --spider-red: #e11d48;
+  --spider-blue: #0284c7;
+  --spider-electric: #38bdf8;
+  --spider-amber: #f59e0b;
+  --spider-emerald: #10b981;
+}
+
+/* Base Comic Halftone & Tactical Grid Backgrounds inspired by image_29aba1.jpg & maps.jpg */
+.bg-halftone-dark {
+  background-color: #060913;
+  background-image: radial-gradient(rgba(56, 189, 248, 0.10) 1px, transparent 1px),
+    radial-gradient(rgba(225, 29, 72, 0.06) 1px, #060913 1px);
+  background-size: 20px 20px;
+  background-position: 0 0, 10px 10px;
+}
+
+.bg-comic-dots-amber {
+  background-color: #f59e0b;
+  background-image: radial-gradient(rgba(0, 0, 0, 0.16) 1.25px, transparent 1.25px);
+  background-size: 8px 8px;
+}
+
+.bg-comic-dots-red {
+  background-color: #e11d48;
+  background-image: radial-gradient(rgba(0, 0, 0, 0.22) 1.25px, transparent 1.25px);
+  background-size: 8px 8px;
+}
+
+.bg-tracker-grid {
+  background-color: #0b1120;
+  background-image:
+    linear-gradient(to right, rgba(30, 41, 59, 0.55) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(30, 41, 59, 0.55) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+/* Comic Panel Frame (Hard Ink Border + Offset Shadow) */
+.comic-panel {
+  background-color: #0b1120;
+  border: 2px solid #000000;
+  box-shadow: 4px 4px 0px #000000;
+}
+
+.comic-panel-blue {
+  background-color: #0b1120;
+  border: 2px solid #38bdf8;
+  box-shadow: 4px 4px 0px #000000;
+}
+
+/* Custom Scrollbar for Sidebar Catalog */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #060913;
+}
+::-webkit-scrollbar-thumb {
+  background: #1e293b;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #e11d48;
+}
+
+/* Leaflet Customizations (High-Contrast Spider-Tracker Theme) */
+.leaflet-container {
+  background-color: #060913 !important;
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif !important;
+}
+
+/* Dark/Tactical Filter on Standard OSM Tiles for High Contrast */
+.spider-osm-tiles {
+  filter: invert(100%) hue-rotate(185deg) brightness(92%) contrast(108%) saturate(130%);
+}
+
+.leaflet-popup-content-wrapper {
+  background: #0b1120 !important;
+  color: #f8fafc !important;
+  border: 2px solid #38bdf8 !important;
+  border-radius: 8px !important;
+  box-shadow: 5px 5px 0px #000000 !important;
+  padding: 0 !important;
+}
+
+.leaflet-popup-content {
+  margin: 0 !important;
+  width: 280px !important;
+}
+
+.leaflet-popup-tip {
+  background: #38bdf8 !important;
+}
+
+.leaflet-popup-close-button {
+  display: none !important;
+}
+
+/* MarkerCluster Comic Badges */
+.marker-cluster-small,
+.marker-cluster-medium,
+.marker-cluster-large {
+  background-color: rgba(6, 9, 19, 0.85) !important;
+}
+
+.spider-cluster-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  border: 2px solid #000000;
+  box-shadow: 3px 3px 0px #000000;
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+}
+
+/* Active Camera Pulse Ring */
+@keyframes spiderPulseRing {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.9;
+  }
+  70% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+}
+
+.spider-pulse-ring {
+  animation: spiderPulseRing 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+/* Spider-Man Comic Animations */
+@keyframes webSwing {
+  0% {
+    transform: rotate(-10deg);
+  }
+  50% {
+    transform: rotate(10deg);
+  }
+  100% {
+    transform: rotate(-10deg);
+  }
+}
+
+.animate-web-swing {
+  transform-origin: top center;
+  animation: webSwing 3.2s ease-in-out infinite;
+}
+
+@keyframes spiderBob {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+.animate-spidey-bob {
+  animation: spiderBob 2.5s ease-in-out infinite;
+}
+
+@keyframes spiderTingle {
+  0%, 100% {
+    transform: rotate(0deg) scale(1);
+    filter: drop-shadow(0 0 2px rgba(245, 158, 11, 0.5));
+  }
+  20% {
+    transform: rotate(-4deg) scale(1.05);
+    filter: drop-shadow(0 0 10px rgba(225, 29, 72, 0.9));
+  }
+  40% {
+    transform: rotate(4deg) scale(1.05);
+    filter: drop-shadow(0 0 12px rgba(245, 158, 11, 0.9));
+  }
+  60% {
+    transform: rotate(-2deg) scale(1.03);
+  }
+  80% {
+    transform: rotate(2deg) scale(1.03);
+  }
+}
+
+.animate-spider-tingle {
+  animation: spiderTingle 0.8s ease-in-out infinite;
+}
+
+@keyframes spideyPeek {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-12px);
+  }
+}
+
+.animate-spidey-peek {
+  animation: spideyPeek 4s ease-in-out infinite;
+}
+
+@keyframes thwipPop {
+  0% {
+    transform: scale(0.6) rotate(-15deg);
+    opacity: 0;
+  }
+  50% {
+    transform: scale(1.15) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(-5deg);
+    opacity: 1;
+  }
+}
+
+.animate-thwip {
+  animation: thwipPop 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+}
+
+/* Mandatory Anti-AI-Slop Accessibility: Respect Reduced Motion (WCAG 2.3.3) */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .spider-pulse-ring {
+    animation: none !important;
+  }
+}

@@ -1,0 +1,42 @@
+# Python Virtual Environment
+backend/venv/
+venv/
+.venv/
+env/
+ENV/
+
+# Python Cache & Bytecode
+__pycache__/
+backend/__pycache__/
+*.py[cod]
+*$py.class
+*.pytest_cache/
+
+# Node.js / Vite / Vue
+frontend/node_modules/
+node_modules/
+frontend/dist/
+dist/
+frontend/tsconfig.tsbuildinfo
+*.tsbuildinfo
+.npm/
+
+# Local backups & runtime data
+backend/data/backups/
+*.log
+
+# Environment variables & local secrets
+.env
+.env.local
+.env.*.local
+
+# OS Metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE & Editor folders
+.vscode/
+.idea/
+*.swp
+*.swo
