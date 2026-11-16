@@ -1349,7 +1349,7 @@ onBeforeUnmount(() => {
                 class="text-sky-400 hover:text-sky-300 underline font-semibold"
                 @click="closeRecordSuccessModal(); store.isSecurityModalOpen = true"
               >
-                Buka Verifikasi di Kontrol Keamanan &rarr;
+                Buka Verifikasi di Kontrol Keamanann &rarr;
               </button>
             </div>
           </div>
