@@ -1,5 +1,7 @@
 # Python Virtual Environment
 backend/venv/
+backend/venv_cuda/
+venv_cuda/
 venv/
 .venv/
 env/

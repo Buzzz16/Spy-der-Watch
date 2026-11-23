@@ -425,12 +425,24 @@ def check_system_integrity() -> Dict[str, Any]:
             "last_modified": datetime.fromtimestamp(cctv_file.stat().st_mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         })
 
-    # 2. YOLO Model weights verification
+    # 2. YOLO Model weights verification (custom best.pt or default yolov8n.pt)
+    best_file = BACKEND_DIR / "best.pt"
+    if not best_file.exists():
+        best_file = BACKEND_DIR.parent / "best.pt"
+    if best_file.exists():
+        best_hash = hashlib.sha256(best_file.read_bytes()).hexdigest()
+        results.append({
+            "asset": "Model AI Khusus Bandung (best.pt)",
+            "status": "INTEGRAL",
+            "sha256": best_hash,
+            "last_modified": datetime.fromtimestamp(best_file.stat().st_mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        })
+
     model_file = BACKEND_DIR / "yolov8n.pt"
     if model_file.exists():
         model_hash = hashlib.sha256(model_file.read_bytes()).hexdigest()
         results.append({
-            "asset": "Bobot Model AI (yolov8n.pt)",
+            "asset": "Bobot Model Dasar (yolov8n.pt)",
             "status": "INTEGRAL",
             "sha256": model_hash,
             "last_modified": datetime.fromtimestamp(model_file.stat().st_mtime, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

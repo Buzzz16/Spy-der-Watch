@@ -385,8 +385,11 @@ onBeforeUnmount(() => {
             >
               <span>LAB UJI AKURASI AI // TEST DETEKSI KENDARAAN</span>
             </h2>
-            <p class="text-[11px] font-mono text-slate-300 mt-0.5">
-              Uji akurasi YOLOv8 &amp; ByteTrack pada gambar atau video bergerak kustom
+            <p class="text-[11px] font-mono text-slate-300 mt-0.5 flex items-center gap-1.5 flex-wrap">
+              <span>Uji akurasi YOLOv8 &amp; ByteTrack pada gambar atau video kustom</span>
+              <span class="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[9px] font-bold">
+                Model Aktif: best.pt
+              </span>
             </p>
           </div>
         </div>

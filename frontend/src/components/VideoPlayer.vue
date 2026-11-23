@@ -31,7 +31,13 @@ import {
   X,
   ShieldCheck,
   Copy,
-  Check
+  Check,
+  SlidersHorizontal,
+  RotateCcw,
+  ArrowDown,
+  ArrowUp,
+  Zap,
+  Cpu
 } from 'lucide-vue-next'
 import { useCctvStore } from '@/stores/cctvStore'
 import SpiderOrnaments from '@/components/SpiderOrnaments.vue'
@@ -47,6 +53,83 @@ const streamError = ref<string | null>(null)
 const isMuted = ref<boolean>(true)
 let hlsInstance: Hls | null = null
 
+// -------------------------------------------------------------
+// Stream Processing Mode (Web HLS Player vs Direct Server Engine)
+// -------------------------------------------------------------
+const streamEngineMode = ref<'hls' | 'direct'>('hls')
+const directStreamNonce = ref<number>(Date.now())
+
+const directFeedUrl = computed(() => {
+  if (!camera.value?.id) return ''
+  const apiBase = import.meta.env.VITE_API_BASE_URL || ''
+  return `${apiBase}/api/stream/direct-feed?camera_id=${camera.value.id}&line_y=${countingLineY.value}&conf=0.20&hud=1&fps=25&nonce=${directStreamNonce.value}`
+})
+
+function toggleStreamEngineMode() {
+  if (streamEngineMode.value === 'hls') {
+    streamEngineMode.value = 'direct'
+    directStreamNonce.value = Date.now()
+    if (videoRef.value) {
+      try {
+        videoRef.value.pause()
+      } catch {}
+    }
+  } else {
+    streamEngineMode.value = 'hls'
+    loadStream()
+  }
+}
+
+function handleDirectFeedError() {
+  console.warn('Direct stream feed disconnected, falling back to HLS stream.')
+  streamEngineMode.value = 'hls'
+  loadStream()
+}
+
+// Directional Line-Crossing & Counting Line State (Vehicle-Detection-System)
+const isCountingLineActive = ref<boolean>(true)
+const countingLineY = ref<number>(0.55) // Default 55% from top
+const showLineConfig = ref<boolean>(false)
+
+function updateCountingLineY(newY: number) {
+  countingLineY.value = Math.max(0.2, Math.min(0.85, newY))
+  if (trackingWs && trackingWs.readyState === WebSocket.OPEN) {
+    trackingWs.send(JSON.stringify({ line_y: countingLineY.value }))
+  }
+  if (streamEngineMode.value === 'direct') {
+    directStreamNonce.value = Date.now()
+  }
+}
+
+async function resetCountingLine() {
+  const camId = camera.value?.id
+  try {
+    const apiBase = import.meta.env.VITE_API_BASE_URL || ''
+    await fetch(`${apiBase}/api/counting-line/reset?camera_id=${camId !== undefined ? camId : ''}`, {
+      method: 'POST'
+    })
+    if (trackingWs && trackingWs.readyState === WebSocket.OPEN) {
+      trackingWs.send(JSON.stringify({ action: 'reset' }))
+    }
+    if (store.currentAnalysis?.counting_line) {
+      store.currentAnalysis.counting_line.total_crossed = 0
+      store.currentAnalysis.counting_line.dir_a_count = 0
+      store.currentAnalysis.counting_line.dir_b_count = 0
+      store.currentAnalysis.counting_line.breakdown = {
+        car: 0,
+        motorcycle: 0,
+        bus: 0,
+        truck: 0
+      }
+    }
+    if (streamEngineMode.value === 'direct') {
+      directStreamNonce.value = Date.now()
+    }
+  } catch (err) {
+    console.error('Failed to reset counting line:', err)
+  }
+}
+
 // Offscreen frame capture canvas for YOLO 10 FPS tracking
 let offscreenCanvas: HTMLCanvasElement | null = null
 let offscreenCtx: CanvasRenderingContext2D | null = null
@@ -61,8 +144,19 @@ let isFrameInFlight = false
 // Recording Feature State (MediaRecorder + Canvas Stream Composite)
 // =========================================================================
 export type RecordMode = 'clean' | 'hud'
+export type RecordFormat = 'webm' | 'mp4'
+
+const RECORD_FORMAT_STORAGE_KEY = 'bandung_cctv_spider_record_format_v1'
 const currentRecordMode = ref<RecordMode>('clean')
+const currentRecordFormat = ref<RecordFormat>(
+  (localStorage.getItem(RECORD_FORMAT_STORAGE_KEY) as RecordFormat) || 'webm'
+)
 const showRecordMenu = ref<boolean>(false)
+
+function setRecordFormat(format: RecordFormat) {
+  currentRecordFormat.value = format
+  localStorage.setItem(RECORD_FORMAT_STORAGE_KEY, format)
+}
 
 const isRecording = ref<boolean>(false)
 const recordingDurationSec = ref<number>(0)
@@ -305,13 +399,14 @@ function connectTrackingWebSocket() {
   try {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
     const host = window.location.hostname || 'localhost'
-    const wsUrl = `${protocol}//${host}:8000/api/ws/realtime-track`
+    const camId = camera.value?.id !== undefined ? camera.value.id : ''
+    const wsUrl = `${protocol}//${host}:8000/api/ws/realtime-track?camera_id=${camId}&line_y=${countingLineY.value}`
 
     trackingWs = new WebSocket(wsUrl)
     trackingWs.binaryType = 'arraybuffer'
 
     trackingWs.onopen = () => {
-      scheduleNextRealtimeFrame(100)
+      scheduleNextRealtimeFrame(60)
     }
 
     trackingWs.onmessage = (event) => {
@@ -322,7 +417,7 @@ function connectTrackingWebSocket() {
         // Ignore json error
       } finally {
         isFrameInFlight = false
-        scheduleNextRealtimeFrame(90)
+        scheduleNextRealtimeFrame(50) // High temporal rate (15-20 FPS) for smooth ByteTrack
       }
     }
 
@@ -355,7 +450,7 @@ function handleTrackingResult(data: TrafficAnalysis) {
   store.analysisHistory[cam.id] = enriched
 }
 
-function scheduleNextRealtimeFrame(delayMs = 100) {
+function scheduleNextRealtimeFrame(delayMs = 60) {
   if (trackingFrameTimeout) {
     clearTimeout(trackingFrameTimeout)
     trackingFrameTimeout = null
@@ -387,7 +482,7 @@ function captureAndSendVideoFrame() {
       (blob) => {
         if (!blob) {
           isFrameInFlight = false
-          scheduleNextRealtimeFrame(150)
+          scheduleNextRealtimeFrame(100)
           return
         }
 
@@ -397,7 +492,7 @@ function captureAndSendVideoFrame() {
               trackingWs.send(buffer)
             } else {
               isFrameInFlight = false
-              scheduleNextRealtimeFrame(200)
+              scheduleNextRealtimeFrame(120)
             }
           })
         } else {
@@ -405,7 +500,7 @@ function captureAndSendVideoFrame() {
         }
       },
       'image/jpeg',
-      0.65
+      0.70
     )
   } catch {
     isFrameInFlight = false
@@ -416,13 +511,17 @@ function captureAndSendVideoFrame() {
 async function sendFrameViaHttp(blob: Blob) {
   try {
     const apiBase = import.meta.env.VITE_API_BASE_URL || ''
-    const res = await fetch(`${apiBase}/api/track-frame`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/octet-stream'
-      },
-      body: blob
-    })
+    const camId = camera.value?.id !== undefined ? camera.value.id : ''
+    const res = await fetch(
+      `${apiBase}/api/track-frame?camera_id=${camId}&line_y=${countingLineY.value}`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/octet-stream'
+        },
+        body: blob
+      }
+    )
 
     if (res.ok) {
       const data: TrafficAnalysis = await res.json()
@@ -432,7 +531,7 @@ async function sendFrameViaHttp(blob: Blob) {
     // Ignore network error
   } finally {
     isFrameInFlight = false
-    scheduleNextRealtimeFrame(100)
+    scheduleNextRealtimeFrame(60) // High temporal rate
   }
 }
 
@@ -516,7 +615,10 @@ function startRecording(mode?: RecordMode) {
 
           let strokeColor = '#38bdf8'
           let fillColor = '#0284c7'
-          if (det.class_name === 'motorcycle') {
+          if (det.is_crossed) {
+            strokeColor = '#10b981'
+            fillColor = '#059669'
+          } else if (det.class_name === 'motorcycle') {
             strokeColor = '#f59e0b'
             fillColor = '#d97706'
           } else if (det.class_name === 'bus') {
@@ -531,7 +633,8 @@ function startRecording(mode?: RecordMode) {
           ctx.strokeRect(x1, y1, boxW, boxH)
 
           // Label pill
-          const labelText = `${det.label} ${(det.confidence * 100).toFixed(0)}%${det.track_id ? ` #${det.track_id}` : ''}`
+          const crossedTag = det.is_crossed ? ' [✓]' : ''
+          const labelText = `${det.label} ${(det.confidence * 100).toFixed(0)}%${det.track_id ? ` #${det.track_id}` : ''}${crossedTag}`
           const textMetrics = ctx.measureText(labelText)
           const textW = textMetrics.width + 12
           const textH = 22
@@ -542,6 +645,28 @@ function startRecording(mode?: RecordMode) {
           ctx.fillStyle = '#ffffff'
           ctx.fillText(labelText, x1 + 6, Math.max(16, y1 - 5))
         }
+      }
+
+      // 2b. Virtual Counting Line on HUD Recording
+      if (isCountingLineActive.value) {
+        const lineYPx = h * countingLineY.value
+        ctx.strokeStyle = '#f59e0b'
+        ctx.lineWidth = 3
+        ctx.setLineDash([10, 6])
+        ctx.beginPath()
+        ctx.moveTo(0, lineYPx)
+        ctx.lineTo(w, lineYPx)
+        ctx.stroke()
+        ctx.setLineDash([])
+
+        const lineStats = store.currentAnalysis?.counting_line
+        const lineText = `COUNTING LINE // TOTAL: ${lineStats?.total_crossed || 0} (A: ${lineStats?.dir_a_count || 0} | B: ${lineStats?.dir_b_count || 0})`
+        ctx.font = 'bold 13px "SF Mono", Monaco, Consolas, monospace'
+        const metrics = ctx.measureText(lineText)
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.75)'
+        ctx.fillRect(10, Math.max(0, lineYPx - 24), metrics.width + 16, 22)
+        ctx.fillStyle = '#fbbf24'
+        ctx.fillText(lineText, 18, Math.max(16, lineYPx - 8))
       }
 
       // 3. Tactical Spider-Watch Watermark & Timestamp Bar
@@ -572,14 +697,33 @@ function startRecording(mode?: RecordMode) {
 
     recordStream = canvasStream
 
-    // Pick best supported MIME type
-    const mimeTypes = [
-      'video/webm;codecs=vp9',
-      'video/webm;codecs=vp8',
-      'video/webm',
-      'video/mp4'
-    ]
-    const selectedMime = mimeTypes.find((t) => MediaRecorder.isTypeSupported(t)) || 'video/webm'
+    // Configure MIME type order according to chosen format (WebM default vs MP4)
+    let mimeTypes: string[] = []
+    if (currentRecordFormat.value === 'mp4') {
+      mimeTypes = [
+        'video/mp4;codecs=avc1',
+        'video/mp4;codecs=h264',
+        'video/mp4',
+        'video/webm;codecs=vp9',
+        'video/webm;codecs=vp8',
+        'video/webm'
+      ]
+    } else {
+      // Default: WebM (VP9 / VP8)
+      mimeTypes = [
+        'video/webm;codecs=vp9',
+        'video/webm;codecs=vp8',
+        'video/webm',
+        'video/mp4;codecs=avc1',
+        'video/mp4'
+      ]
+    }
+
+    const selectedMime =
+      mimeTypes.find((t) => MediaRecorder.isTypeSupported(t)) ||
+      (currentRecordFormat.value === 'mp4' && MediaRecorder.isTypeSupported('video/mp4')
+        ? 'video/mp4'
+        : 'video/webm')
 
     mediaRecorderInstance = new MediaRecorder(canvasStream, {
       mimeType: selectedMime,
@@ -721,7 +865,10 @@ watch(
     if (isRecording.value) {
       stopRecording()
     }
-    loadStream()
+    directStreamNonce.value = Date.now()
+    if (streamEngineMode.value === 'hls') {
+      loadStream()
+    }
     // Reset tracker for new camera location
     if (trackingWs && trackingWs.readyState === WebSocket.OPEN) {
       trackingWs.send('reset')
@@ -799,6 +946,27 @@ onBeforeUnmount(() => {
           <span class="hidden sm:inline">{{ isPlayerMinimized ? 'Perbesar' : 'Perkecil' }}</span>
         </button>
 
+        <!-- Mode Switcher: Web HLS Player vs Direct 0-Delay Server Engine (Recommendation 3) -->
+        <button
+          type="button"
+          class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-display font-bold uppercase border shadow-comic-sm transition-all"
+          :class="
+            streamEngineMode === 'direct'
+              ? 'bg-gradient-to-r from-emerald-500 to-teal-400 text-slate-950 border-black ring-1 ring-emerald-300 font-black'
+              : 'bg-[#060913] hover:bg-slate-800 text-slate-300 hover:text-white border-[#1e293b]'
+          "
+          :title="
+            streamEngineMode === 'direct'
+              ? 'Mode Server Direct Aktif: Pemrosesan GPU Server 0-Delay (In-Frame Bounding Box & HUD)'
+              : 'Ganti ke Mode Server Direct (0-Delay In-Frame GPU Engine)'
+          "
+          @click="toggleStreamEngineMode"
+        >
+          <Zap v-if="streamEngineMode === 'direct'" class="w-3.5 h-3.5 fill-current text-slate-950" />
+          <Cpu v-else class="w-3.5 h-3.5 text-amber-400" />
+          <span>{{ streamEngineMode === 'direct' ? '0-Delay GPU' : 'Mode Direct' }}</span>
+        </button>
+
         <!-- Focus Video / Split Toggle Button -->
         <button
           type="button"
@@ -838,9 +1006,9 @@ onBeforeUnmount(() => {
           class="absolute top-0 right-0 pointer-events-none z-10 opacity-30"
         />
 
-        <!-- Native HTML5 Video Element with CORS support -->
+        <!-- Native HTML5 Video Element with CORS support (Web HLS Mode) -->
         <video
-          v-show="camera?.status === 'ONLINE' && !streamError"
+          v-show="streamEngineMode === 'hls' && camera?.status === 'ONLINE' && !streamError"
           ref="videoRef"
           class="w-full h-full object-contain bg-black"
           playsinline
@@ -849,6 +1017,26 @@ onBeforeUnmount(() => {
           controls
           crossorigin="anonymous"
         ></video>
+
+        <!-- Direct Server-Side MJPEG Video Stream (0-Delay In-Frame GPU Engine - Recommendation 3) -->
+        <div
+          v-if="streamEngineMode === 'direct' && camera?.status === 'ONLINE' && !streamError"
+          class="relative w-full h-full bg-black flex items-center justify-center overflow-hidden select-none"
+        >
+          <img
+            :src="directFeedUrl"
+            class="w-full h-full object-contain bg-black pointer-events-none"
+            alt="Live Server Direct Stream (0-Delay Engine)"
+            @error="handleDirectFeedError"
+          />
+          <!-- Badge overlay indicating 0-delay native GPU engine active -->
+          <div
+            class="absolute top-2 left-2 z-20 flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#060913]/90 border border-emerald-500/80 shadow-comic text-[11px] font-mono font-bold text-emerald-400"
+          >
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+            <span>0-DELAY GPU ENGINE (IN-FRAME)</span>
+          </div>
+        </div>
 
         <!-- Active Recording HUD Indicator Overlay -->
         <div
@@ -866,9 +1054,51 @@ onBeforeUnmount(() => {
           </span>
         </div>
 
-        <!-- Realtime Dynamic Object Tracking Bounding Box Overlay -->
+        <!-- Virtual Counting Line (ByteTrack Directional Counter - Web Mode) -->
         <div
           v-if="
+            streamEngineMode === 'hls' &&
+            isCountingLineActive &&
+            store.showBoundingBoxes &&
+            camera?.status === 'ONLINE' &&
+            !streamError
+          "
+          class="absolute left-0 right-0 z-20 pointer-events-none select-none"
+          :style="{ top: `${countingLineY * 100}%` }"
+        >
+          <!-- Glowing line with directional arrows and tags -->
+          <div
+            class="relative w-full h-0.5 bg-gradient-to-r from-amber-500 via-yellow-300 to-amber-500 shadow-[0_0_14px_rgba(251,191,36,0.95)] flex items-center justify-between px-3"
+          >
+            <!-- Direction B Label (Exit / Up) -->
+            <span
+              class="px-2 py-0.5 text-[9px] font-mono font-extrabold tracking-wider bg-[#060913]/90 text-amber-300 border border-amber-400/80 rounded -translate-y-1/2 shadow-comic-sm flex items-center gap-1"
+            >
+              <ArrowUp class="w-3 h-3 text-amber-400" />
+              <span>ARAH B (KELUAR)</span>
+            </span>
+
+            <!-- Center Badge -->
+            <span
+              class="px-2 py-0.5 text-[9px] font-mono font-extrabold tracking-wider bg-amber-400 text-slate-950 border border-black rounded -translate-y-1/2 shadow-comic-sm"
+            >
+              GARIS HITUNG OTOMATIS (AI LINE-CROSSING)
+            </span>
+
+            <!-- Direction A Label (Entry / Down) -->
+            <span
+              class="px-2 py-0.5 text-[9px] font-mono font-extrabold tracking-wider bg-[#060913]/90 text-amber-300 border border-amber-400/80 rounded -translate-y-1/2 shadow-comic-sm flex items-center gap-1"
+            >
+              <ArrowDown class="w-3 h-3 text-amber-400" />
+              <span>ARAH A (MASUK)</span>
+            </span>
+          </div>
+        </div>
+
+        <!-- Realtime Dynamic Object Tracking Bounding Box Overlay (Web Mode) -->
+        <div
+          v-if="
+            streamEngineMode === 'hls' &&
             store.showBoundingBoxes &&
             activeDetections.length > 0 &&
             camera?.status === 'ONLINE' &&
@@ -879,22 +1109,120 @@ onBeforeUnmount(() => {
           <div
             v-for="(det, idx) in activeDetections"
             :key="det.track_id ? `track-${det.track_id}` : `${det.class_name}-${idx}`"
-            class="absolute border-2 transition-all duration-100 ease-linear"
-            :class="getBoxBorderClass(det.class_name)"
+            class="absolute border-2 pointer-events-none"
+            :class="[
+              det.is_crossed
+                ? 'border-emerald-400 bg-emerald-400/20 shadow-[0_0_12px_rgba(52,211,153,0.9)]'
+                : getBoxBorderClass(det.class_name)
+            ]"
             :style="{
               left: `${det.bbox_normalized[0] * 100}%`,
               top: `${det.bbox_normalized[1] * 100}%`,
               width: `${(det.bbox_normalized[2] - det.bbox_normalized[0]) * 100}%`,
-              height: `${(det.bbox_normalized[3] - det.bbox_normalized[1]) * 100}%`
+              height: `${(det.bbox_normalized[3] - det.bbox_normalized[1]) * 100}%`,
+              willChange: 'left, top, width, height'
             }"
           >
             <!-- Label pill -->
             <span
-              class="absolute -top-5 left-0 px-1 py-0.2 text-[9px] font-mono font-extrabold uppercase rounded-t border border-b-0 whitespace-nowrap shadow-comic-sm leading-none"
-              :class="getBoxLabelClass(det.class_name)"
+              class="absolute -top-5 left-0 px-1.5 py-0.5 text-[9px] font-mono font-extrabold uppercase rounded-t border border-b-0 whitespace-nowrap shadow-comic-sm leading-none flex items-center gap-1"
+              :class="
+                det.is_crossed
+                  ? 'bg-emerald-500 text-slate-950 border-black font-black'
+                  : getBoxLabelClass(det.class_name)
+              "
             >
-              {{ det.label }} {{ det.confidence.toFixed(2) }}{{ det.track_id ? ` #${det.track_id}` : '' }}
+              <span>{{ det.label }} {{ det.confidence.toFixed(2) }}{{ det.track_id ? ` #${det.track_id}` : '' }}</span>
+              <span v-if="det.is_crossed" class="px-0.5 py-0.2 bg-black text-emerald-400 rounded text-[8px] font-bold">✓</span>
             </span>
+          </div>
+        </div>
+
+        <!-- Directional Counting Flow HUD Overlay -->
+        <div
+          v-if="
+            isCountingLineActive &&
+            store.showBoundingBoxes &&
+            camera?.status === 'ONLINE' &&
+            !streamError
+          "
+          class="absolute bottom-2 left-2 z-20 flex flex-col gap-1 p-2 rounded-lg bg-[#060913]/90 border border-amber-500/60 shadow-comic text-xs backdrop-blur-sm max-w-[280px] sm:max-w-xs"
+        >
+          <div class="flex items-center justify-between gap-2 border-b border-[#1e293b] pb-1">
+            <div class="flex items-center gap-1.5 font-display font-extrabold text-[11px] uppercase tracking-wide text-amber-300">
+              <span class="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
+              <span>ARUS LALU LINTAS:</span>
+            </div>
+            <div class="flex items-center gap-1">
+              <button
+                type="button"
+                class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] font-mono font-bold text-slate-300 hover:text-white border border-slate-700 transition-colors flex items-center gap-1"
+                title="Atur Posisi Garis Hitung"
+                @click="showLineConfig = !showLineConfig"
+              >
+                <SlidersHorizontal class="w-3 h-3 text-amber-400" />
+                <span>Posisi ({{ Math.round(countingLineY * 100) }}%)</span>
+              </button>
+              <button
+                type="button"
+                class="p-0.5 rounded bg-rose-950/80 hover:bg-rose-900 text-rose-300 border border-rose-800 transition-colors"
+                title="Reset Hitungan Arus Lalu Lintas"
+                @click="resetCountingLine"
+              >
+                <RotateCcw class="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+
+          <!-- Position Slider Dropdown (when opened) -->
+          <div v-if="showLineConfig" class="py-1 px-1.5 bg-[#111c35] rounded border border-[#1e293b] my-0.5">
+            <div class="flex items-center justify-between text-[10px] font-mono text-slate-300 mb-1">
+              <span>Posisi Garis:</span>
+              <span class="text-amber-400 font-bold">{{ Math.round(countingLineY * 100) }}% Tinggi Layar</span>
+            </div>
+            <input
+              type="range"
+              min="0.25"
+              max="0.80"
+              step="0.05"
+              :value="countingLineY"
+              class="w-full h-1.5 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-amber-400"
+              @input="(e: any) => updateCountingLineY(parseFloat(e.target.value))"
+            />
+          </div>
+
+          <!-- Counters Stats Grid -->
+          <div class="grid grid-cols-3 gap-1 pt-0.5 text-center font-mono">
+            <div class="p-1 rounded bg-[#111c35] border border-[#1e293b]">
+              <div class="text-[9px] uppercase text-slate-400 font-bold">TOTAL</div>
+              <div class="text-xs sm:text-sm font-extrabold text-white tabular-nums">
+                {{ store.currentAnalysis?.counting_line?.total_crossed || 0 }}
+              </div>
+            </div>
+            <div class="p-1 rounded bg-[#111c35] border border-[#1e293b]">
+              <div class="text-[9px] uppercase text-emerald-400 font-bold flex items-center justify-center gap-0.5">
+                <ArrowDown class="w-2.5 h-2.5" /> A (MASUK)
+              </div>
+              <div class="text-xs sm:text-sm font-extrabold text-emerald-300 tabular-nums">
+                {{ store.currentAnalysis?.counting_line?.dir_a_count || 0 }}
+              </div>
+            </div>
+            <div class="p-1 rounded bg-[#111c35] border border-[#1e293b]">
+              <div class="text-[9px] uppercase text-sky-400 font-bold flex items-center justify-center gap-0.5">
+                <ArrowUp class="w-2.5 h-2.5" /> B (KELUAR)
+              </div>
+              <div class="text-xs sm:text-sm font-extrabold text-sky-300 tabular-nums">
+                {{ store.currentAnalysis?.counting_line?.dir_b_count || 0 }}
+              </div>
+            </div>
+          </div>
+
+          <!-- Breakdown pills -->
+          <div class="flex items-center justify-between gap-1 text-[10px] font-mono tabular-nums text-slate-300 pt-0.5">
+            <span class="inline-flex items-center gap-0.5">🚗 {{ store.currentAnalysis?.counting_line?.breakdown?.car || 0 }}</span>
+            <span class="inline-flex items-center gap-0.5">🏍️ {{ store.currentAnalysis?.counting_line?.breakdown?.motorcycle || 0 }}</span>
+            <span class="inline-flex items-center gap-0.5">🚌 {{ store.currentAnalysis?.counting_line?.breakdown?.bus || 0 }}</span>
+            <span class="inline-flex items-center gap-0.5">🚚 {{ store.currentAnalysis?.counting_line?.breakdown?.truck || 0 }}</span>
           </div>
         </div>
 
@@ -1016,6 +1344,23 @@ onBeforeUnmount(() => {
             <span>Kotak AI</span>
           </button>
 
+          <!-- Virtual Counting Line Toggle Button (Vehicle-Detection-System) -->
+          <button
+            type="button"
+            :aria-pressed="isCountingLineActive"
+            class="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-md font-display font-bold text-xs uppercase tracking-wider border transition-colors"
+            :class="
+              isCountingLineActive
+                ? 'bg-amber-400 text-slate-950 border-black shadow-comic-sm'
+                : 'bg-[#111c35] text-slate-400 border-[#1e293b] hover:border-amber-400/50 hover:text-white'
+            "
+            title="Garis Hitung Arus Lalu Lintas (Line-Crossing)"
+            @click="isCountingLineActive = !isCountingLineActive"
+          >
+            <SlidersHorizontal class="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Garis Hitung</span>
+          </button>
+
           <!-- Realtime Auto-Tracking Toggle Button -->
           <button
             type="button"
@@ -1072,24 +1417,24 @@ onBeforeUnmount(() => {
 
         <!-- Right Utility Buttons: RECORD CCTV, Favorite, Locate, Reload, Mute, Fullscreen -->
         <div class="flex items-center gap-1">
-          <!-- RECORD CCTV SPLIT BUTTON (Mode Murni Default vs Versi AI + HUD) -->
+          <!-- RECORD CCTV SPLIT BUTTON (Mode Murni Default vs Versi AI + HUD, Format WebM vs MP4) -->
           <div v-if="!isRecording" class="relative inline-flex items-center record-menu-container">
             <button
               type="button"
               :disabled="camera?.status !== 'ONLINE'"
               class="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-l-md font-display font-bold text-xs uppercase tracking-wider bg-rose-600 hover:bg-rose-500 text-white border border-black shadow-comic-sm disabled:opacity-50 transition-all"
-              :title="`Rekam CCTV: ${currentRecordMode === 'clean' ? 'Versi Murni (Bersih)' : 'Versi AI + HUD'}`"
+              :title="`Rekam CCTV: ${currentRecordMode === 'clean' ? 'Versi Murni (Bersih)' : 'Versi AI + HUD'} (.${currentRecordFormat})`"
               @click="startRecording(currentRecordMode)"
             >
               <Circle class="w-3 h-3 fill-current text-white animate-pulse" aria-hidden="true" />
-              <span>Rekam ({{ currentRecordMode === 'clean' ? 'Murni' : 'AI HUD' }})</span>
+              <span>Rekam ({{ currentRecordMode === 'clean' ? 'Murni' : 'AI HUD' }} • {{ currentRecordFormat.toUpperCase() }})</span>
             </button>
 
             <button
               type="button"
               :disabled="camera?.status !== 'ONLINE'"
               class="px-1.5 py-1 rounded-r-md bg-rose-700 hover:bg-rose-600 text-white border border-l-0 border-black shadow-comic-sm disabled:opacity-50 transition-colors"
-              title="Pilih Versi Rekaman (Murni atau AI HUD)"
+              title="Pilih Format (.webm/.mp4) dan Versi Rekaman"
               @click.stop="showRecordMenu = !showRecordMenu"
             >
               <ChevronDown class="w-3.5 h-3.5" />
@@ -1098,59 +1443,97 @@ onBeforeUnmount(() => {
             <!-- Dropdown Menu Popover -->
             <div
               v-if="showRecordMenu"
-              class="absolute bottom-full right-0 mb-2 w-64 p-2 rounded-lg bg-[#0b1120] border-2 border-black shadow-comic text-xs z-50 animate-in fade-in zoom-in-95"
+              class="absolute bottom-full right-0 mb-2 w-72 p-2.5 rounded-lg bg-[#0b1120] border-2 border-black shadow-comic text-xs z-50 animate-in fade-in zoom-in-95"
               @click.stop
             >
-              <div class="px-2 py-1 text-[10px] font-mono font-bold text-slate-400 uppercase border-b border-[#1e293b] mb-1.5 flex items-center justify-between">
-                <span>Pilih Versi Rekaman:</span>
+              <div class="px-1 py-1 text-[10px] font-mono font-bold text-slate-400 uppercase border-b border-[#1e293b] mb-2 flex items-center justify-between">
+                <span>Pengaturan Rekaman CCTV:</span>
                 <button type="button" class="text-slate-400 hover:text-white" @click="showRecordMenu = false">
                   <X class="w-3.5 h-3.5" />
                 </button>
               </div>
 
-              <!-- Option 1: Clean / Default Murni -->
-              <button
-                type="button"
-                class="w-full flex items-start gap-2 p-2 rounded-md text-left transition-colors"
-                :class="
-                  currentRecordMode === 'clean'
-                    ? 'bg-[#111c35] text-white border border-[#38bdf8]'
-                    : 'hover:bg-slate-800 text-slate-200'
-                "
-                @click="selectRecordModeAndStart('clean')"
-              >
-                <div class="w-2.5 h-2.5 rounded-full mt-1 shrink-0" :class="currentRecordMode === 'clean' ? 'bg-[#38bdf8] ring-2 ring-[#38bdf8]/40' : 'bg-slate-600'" />
-                <div>
-                  <div class="font-display font-bold uppercase text-[11px] text-emerald-400">
-                    1. Versi Murni (Default)
-                  </div>
-                  <div class="text-[10px] text-slate-300 leading-tight mt-0.5">
-                    Video siaran CCTV bersih tanpa kotak AI, tanpa tanggal/jam &amp; tanpa watermark apapun.
-                  </div>
+              <!-- Format Selector: WebM (Default) vs MP4 -->
+              <div class="mb-2.5 px-1">
+                <div class="text-[10px] font-mono font-bold text-slate-300 uppercase mb-1.5 flex items-center justify-between">
+                  <span>Pilih Format Video:</span>
+                  <span class="text-[9px] font-mono font-bold text-emerald-400">Bawaan: WebM</span>
                 </div>
-              </button>
+                <div class="grid grid-cols-2 gap-1.5 p-1 rounded-md bg-[#060913] border border-[#1e293b]">
+                  <button
+                    type="button"
+                    class="py-1.5 px-2 rounded text-xs font-mono font-bold uppercase transition-all flex items-center justify-center gap-1.5 border"
+                    :class="currentRecordFormat === 'webm' ? 'bg-[#0284c7] text-white border-black shadow-comic-sm' : 'border-transparent text-slate-400 hover:text-white hover:bg-[#111c35]'"
+                    @click="setRecordFormat('webm')"
+                  >
+                    <span class="w-2 h-2 rounded-full" :class="currentRecordFormat === 'webm' ? 'bg-emerald-300 ring-2 ring-emerald-400/40' : 'bg-slate-600'"></span>
+                    <span>.WEBM</span>
+                    <span class="text-[9px] opacity-80">(Bawaan)</span>
+                  </button>
 
-              <!-- Option 2: AI + HUD Overlay -->
-              <button
-                type="button"
-                class="w-full flex items-start gap-2 p-2 rounded-md text-left transition-colors mt-1.5"
-                :class="
-                  currentRecordMode === 'hud'
-                    ? 'bg-[#111c35] text-white border border-[#f59e0b]'
-                    : 'hover:bg-slate-800 text-slate-200'
-                "
-                @click="selectRecordModeAndStart('hud')"
-              >
-                <div class="w-2.5 h-2.5 rounded-full mt-1 shrink-0" :class="currentRecordMode === 'hud' ? 'bg-[#f59e0b] ring-2 ring-[#f59e0b]/40' : 'bg-slate-600'" />
-                <div>
-                  <div class="font-display font-bold uppercase text-[11px] text-amber-300">
-                    2. Versi AI + Tactical HUD
-                  </div>
-                  <div class="text-[10px] text-slate-300 leading-tight mt-0.5">
-                    Lengkap dengan kotak prediksi objek YOLOv8 &amp; watermark waktu/status kemacetan.
-                  </div>
+                  <button
+                    type="button"
+                    class="py-1.5 px-2 rounded text-xs font-mono font-bold uppercase transition-all flex items-center justify-center gap-1.5 border"
+                    :class="currentRecordFormat === 'mp4' ? 'bg-[#e11d48] text-white border-black shadow-comic-sm' : 'border-transparent text-slate-400 hover:text-white hover:bg-[#111c35]'"
+                    @click="setRecordFormat('mp4')"
+                  >
+                    <span class="w-2 h-2 rounded-full" :class="currentRecordFormat === 'mp4' ? 'bg-amber-300 ring-2 ring-amber-400/40' : 'bg-slate-600'"></span>
+                    <span>.MP4</span>
+                    <span class="text-[9px] opacity-80">(Universal)</span>
+                  </button>
                 </div>
-              </button>
+              </div>
+
+              <!-- Mode Selector: Clean vs HUD -->
+              <div class="px-1 border-t border-[#1e293b] pt-2">
+                <div class="text-[10px] font-mono font-bold text-slate-300 uppercase mb-1.5">
+                  Pilih Versi Rekaman:
+                </div>
+
+                <!-- Option 1: Clean / Default Murni -->
+                <button
+                  type="button"
+                  class="w-full flex items-start gap-2 p-2 rounded-md text-left transition-colors"
+                  :class="
+                    currentRecordMode === 'clean'
+                      ? 'bg-[#111c35] text-white border border-[#38bdf8]'
+                      : 'hover:bg-slate-800 text-slate-200'
+                  "
+                  @click="selectRecordModeAndStart('clean')"
+                >
+                  <div class="w-2.5 h-2.5 rounded-full mt-1 shrink-0" :class="currentRecordMode === 'clean' ? 'bg-[#38bdf8] ring-2 ring-[#38bdf8]/40' : 'bg-slate-600'" />
+                  <div>
+                    <div class="font-display font-bold uppercase text-[11px] text-emerald-400">
+                      1. Versi Murni (Bersih)
+                    </div>
+                    <div class="text-[10px] text-slate-300 leading-tight mt-0.5">
+                      Video siaran bersih tanpa kotak AI &amp; watermark (Format: .{{ currentRecordFormat }}).
+                    </div>
+                  </div>
+                </button>
+
+                <!-- Option 2: AI + HUD Overlay -->
+                <button
+                  type="button"
+                  class="w-full flex items-start gap-2 p-2 rounded-md text-left transition-colors mt-1.5"
+                  :class="
+                    currentRecordMode === 'hud'
+                      ? 'bg-[#111c35] text-white border border-[#f59e0b]'
+                      : 'hover:bg-slate-800 text-slate-200'
+                  "
+                  @click="selectRecordModeAndStart('hud')"
+                >
+                  <div class="w-2.5 h-2.5 rounded-full mt-1 shrink-0" :class="currentRecordMode === 'hud' ? 'bg-[#f59e0b] ring-2 ring-[#f59e0b]/40' : 'bg-slate-600'" />
+                  <div>
+                    <div class="font-display font-bold uppercase text-[11px] text-amber-300">
+                      2. Versi AI + Tactical HUD
+                    </div>
+                    <div class="text-[10px] text-slate-300 leading-tight mt-0.5">
+                      Disertai kotak deteksi YOLOv8 &amp; status kemacetan (Format: .{{ currentRecordFormat }}).
+                    </div>
+                  </div>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -1158,11 +1541,11 @@ onBeforeUnmount(() => {
             v-else
             type="button"
             class="inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-display font-bold text-xs uppercase tracking-wider bg-black text-rose-400 border border-rose-500 shadow-comic transition-all animate-pulse"
-            :title="`Hentikan dan simpan rekaman (${currentRecordMode === 'clean' ? 'Murni' : 'AI HUD'})`"
+            :title="`Hentikan dan simpan rekaman (${currentRecordMode === 'clean' ? 'Murni' : 'AI HUD'} • .${currentRecordFormat})`"
             @click="stopRecording"
           >
             <Square class="w-3 h-3 fill-current text-rose-500" />
-            <span>Stop ({{ formatDuration(recordingDurationSec) }}) • {{ currentRecordMode === 'clean' ? 'Murni' : 'AI HUD' }}</span>
+            <span>Stop ({{ formatDuration(recordingDurationSec) }}) • {{ currentRecordMode === 'clean' ? 'Murni' : 'AI HUD' }} [{{ currentRecordFormat.toUpperCase() }}]</span>
           </button>
 
           <!-- Favorite Toggle Button -->
@@ -1300,12 +1683,12 @@ onBeforeUnmount(() => {
               </span>
             </div>
             <div class="p-2 rounded bg-[#060913] border border-[#1e293b]">
-              <span class="block text-[10px] text-slate-400 uppercase">Versi Rekaman</span>
+              <span class="block text-[10px] text-slate-400 uppercase">Versi &amp; Format</span>
               <span
                 class="font-bold text-xs uppercase block truncate mt-0.5"
                 :class="currentRecordMode === 'clean' ? 'text-emerald-300' : 'text-amber-300'"
               >
-                {{ currentRecordMode === 'clean' ? 'Murni (Clean)' : 'AI + HUD' }}
+                {{ currentRecordMode === 'clean' ? 'Murni' : 'AI HUD' }} • {{ recordFilename.endsWith('.mp4') ? 'MP4' : 'WEBM' }}
               </span>
             </div>
             <div class="p-2 rounded bg-[#060913] border border-[#1e293b]">

@@ -38,6 +38,18 @@ export interface DetectionBox {
   confidence: number
   bbox: [number, number, number, number]
   bbox_normalized: [number, number, number, number]
+  is_crossed?: boolean
+}
+
+export interface CountingLineStats {
+  enabled: boolean
+  p1: [number, number]
+  p2: [number, number]
+  line_y: number
+  total_crossed: number
+  dir_a_count: number
+  dir_b_count: number
+  breakdown: VehicleBreakdown
 }
 
 export interface TrafficAnalysis {
@@ -50,6 +62,8 @@ export interface TrafficAnalysis {
   frame_width?: number
   frame_height?: number
   detections?: DetectionBox[]
+  model_name?: string
+  counting_line?: CountingLineStats
   error?: string
 }
 

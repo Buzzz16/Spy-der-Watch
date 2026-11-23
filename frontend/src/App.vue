@@ -65,9 +65,10 @@ onMounted(() => {
             </h1>
             <span
               class="hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 text-[9px] font-mono font-bold uppercase bg-[#f59e0b] text-slate-950 border border-black rounded shadow-comic-sm"
+              title="Menggunakan Model AI Terlatih: best.pt"
             >
               <Sparkles class="w-2.5 h-2.5" aria-hidden="true" />
-              YOLOv8
+              YOLOv8 &bull; best.pt
             </span>
           </div>
           <!-- Clean & concise status info (no technical URL spam) -->

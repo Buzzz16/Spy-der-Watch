@@ -11,7 +11,8 @@ import {
   Truck,
   CheckCircle2,
   Clock,
-  Scan
+  Scan,
+  SlidersHorizontal
 } from 'lucide-vue-next'
 import { useCctvStore } from '@/stores/cctvStore'
 import SpiderOrnaments from '@/components/SpiderOrnaments.vue'
@@ -245,6 +246,42 @@ onBeforeUnmount(() => {
                 {{ analysis.breakdown.truck }}
               </p>
               <span class="text-[10px] font-mono text-slate-400">COCO ID: 7</span>
+            </div>
+          </div>
+
+          <!-- Line-Crossing Traffic Flow Section (from Vehicle-Detection-System) -->
+          <div
+            v-if="analysis.counting_line"
+            class="p-3 rounded-lg bg-gradient-to-br from-[#060913] to-[#111c35] border border-amber-500/40 shadow-comic-sm"
+          >
+            <div class="flex items-center justify-between text-xs font-mono mb-2">
+              <span class="flex items-center gap-1.5 text-amber-300 font-bold uppercase">
+                <SlidersHorizontal class="w-4 h-4 text-amber-400" />
+                Arus Garis Hitung Otomatis (Line-Crossing)
+              </span>
+              <span class="text-[10px] text-amber-400 font-mono">
+                Posisi: {{ Math.round(analysis.counting_line.line_y * 100) }}%
+              </span>
+            </div>
+            <div class="grid grid-cols-3 gap-2 text-center font-mono">
+              <div class="p-2 rounded bg-[#060913] border border-[#1e293b]">
+                <div class="text-[10px] uppercase text-slate-400">Total Melintas</div>
+                <div class="text-xl font-bold text-white tabular-nums">
+                  {{ analysis.counting_line.total_crossed }}
+                </div>
+              </div>
+              <div class="p-2 rounded bg-[#060913] border border-[#1e293b]">
+                <div class="text-[10px] uppercase text-emerald-400">Arah A (Masuk)</div>
+                <div class="text-xl font-bold text-emerald-300 tabular-nums">
+                  {{ analysis.counting_line.dir_a_count }}
+                </div>
+              </div>
+              <div class="p-2 rounded bg-[#060913] border border-[#1e293b]">
+                <div class="text-[10px] uppercase text-sky-400">Arah B (Keluar)</div>
+                <div class="text-xl font-bold text-sky-300 tabular-nums">
+                  {{ analysis.counting_line.dir_b_count }}
+                </div>
+              </div>
             </div>
           </div>
 

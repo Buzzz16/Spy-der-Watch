@@ -7,6 +7,7 @@ import cv2
 import numpy as np
 from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from proxy import normalize_stream_url, proxy_hls_stream
@@ -117,6 +118,18 @@ class DetectionBox(BaseModel):
     confidence: float
     bbox: List[float]
     bbox_normalized: List[float]
+    is_crossed: Optional[bool] = False
+
+
+class CountingLineStats(BaseModel):
+    enabled: bool = True
+    line_y: float = 0.55
+    p1: List[float] = [0.0, 0.55]
+    p2: List[float] = [1.0, 0.55]
+    total_crossed: int = 0
+    dir_a_count: int = 0
+    dir_b_count: int = 0
+    breakdown: Dict[str, int] = Field(default_factory=dict)
 
 
 class AnalyzeTrafficResponse(BaseModel):
@@ -127,6 +140,8 @@ class AnalyzeTrafficResponse(BaseModel):
     frame_width: Optional[int] = 640
     frame_height: Optional[int] = 480
     detections: List[DetectionBox] = []
+    model_name: Optional[str] = "best.pt"
+    counting_line: Optional[CountingLineStats] = None
 
 
 class BatchCameraItem(BaseModel):
@@ -236,16 +251,68 @@ async def hls_proxy_endpoint(
     return await proxy_hls_stream(url=url, request=request)
 
 
+@app.get("/api/stream/direct-feed")
+async def direct_stream_feed_endpoint(
+    camera_id: Optional[int] = Query(None, description="Camera ID"),
+    url: Optional[str] = Query(None, description="Direct .m3u8 stream URL"),
+    line_y: float = Query(0.55, description="Virtual counting line Y position (0.0 to 1.0)"),
+    conf: float = Query(0.20, description="Detection confidence threshold"),
+    hud: bool = Query(True, description="Overlay tactical HUD dashboard directly in frame"),
+    fps: float = Query(25.0, description="Target frame rate"),
+):
+    """
+    Direct Server-Side MJPEG Video Stream (0ms visual latency):
+    The server decodes the CCTV stream directly via OpenCV FFmpeg, runs ByteTrack YOLOv8,
+    burns bounding boxes, labels, counting line, and HUD dashboard directly into the pixel frame,
+    and streams continuous multipart/x-mixed-replace JPEG frames to the browser.
+    """
+    from vision import generate_direct_annotated_stream
+
+    target_url = url
+    camera_name = "CCTV BANDUNG"
+    if camera_id is not None:
+        dataset = load_cctv_dataset()
+        cam = next((c for c in dataset["data"] if c.get("id") == camera_id), None)
+        if cam:
+            target_url = cam.get("url")
+            camera_name = cam.get("name", "CCTV BANDUNG")
+
+    if not target_url:
+        raise HTTPException(status_code=400, detail="Either 'camera_id' or 'url' must be provided.")
+
+    return StreamingResponse(
+        generate_direct_annotated_stream(
+            stream_url=target_url,
+            camera_name=camera_name,
+            camera_id=camera_id,
+            line_y=line_y,
+            conf_threshold=conf,
+            show_hud=hud,
+            target_fps=fps,
+        ),
+        media_type="multipart/x-mixed-replace; boundary=frame",
+        headers={
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "Pragma": "no-cache",
+            "Expires": "0",
+            "Connection": "close",
+        },
+    )
+
+
 @app.post("/api/track-frame", response_model=AnalyzeTrafficResponse)
 async def track_frame_http_endpoint(
     request: Request,
     conf: float = Query(0.15, description="Confidence threshold"),
     reset: bool = Query(False, description="Reset tracking IDs"),
+    camera_id: Optional[int] = Query(None, description="Camera ID"),
+    line_y: float = Query(0.55, description="Virtual counting line Y (0.0 - 1.0)"),
+    reset_counter: bool = Query(False, description="Reset line crossing counter"),
 ) -> Dict[str, Any]:
     """
     HTTP endpoint for per-frame tracking (~10 FPS / per 0.1s):
     Accepts raw binary JPEG/PNG payload from client video canvas, runs ByteTrack YOLOv8,
-    and returns tracked vehicle bounding boxes with persistent IDs.
+    and returns tracked vehicle bounding boxes with persistent IDs and line-crossing counts.
     """
     body_bytes = await request.body()
     if not body_bytes or len(body_bytes) < 100:
@@ -256,18 +323,32 @@ async def track_frame_http_endpoint(
     if frame is None or frame.size == 0:
         raise HTTPException(status_code=400, detail="Unable to decode image frame.")
 
-    result = await asyncio.to_thread(track_raw_frame, frame, reset, conf)
+    result = await asyncio.to_thread(
+        track_raw_frame,
+        frame,
+        reset,
+        conf,
+        camera_id,
+        line_y,
+        True,
+        reset_counter,
+    )
     return result
 
 
 @app.websocket("/api/ws/realtime-track")
-async def realtime_track_websocket(websocket: WebSocket):
+async def realtime_track_websocket(
+    websocket: WebSocket,
+    camera_id: Optional[int] = Query(None),
+    line_y: float = Query(0.55),
+):
     """
     Ultra-low latency WebSocket stream:
     Client sends binary JPEG frames every ~0.1s (10 FPS),
-    server runs ByteTrack YOLOv8 and responds with bounding boxes and tracking IDs.
+    server runs ByteTrack YOLOv8 and responds with bounding boxes, tracking IDs, and counting statistics.
     """
     await websocket.accept()
+    active_line_y = line_y
     try:
         while True:
             message = await websocket.receive()
@@ -276,6 +357,19 @@ async def realtime_track_websocket(websocket: WebSocket):
 
             if text_data and not raw_bytes:
                 if text_data == "reset":
+                    from vision import reset_crossing_tracker
+                    reset_crossing_tracker(camera_id)
+                    continue
+                if text_data.startswith("{"):
+                    try:
+                        cfg = json.loads(text_data)
+                        if "line_y" in cfg:
+                            active_line_y = float(cfg["line_y"])
+                        if cfg.get("action") == "reset":
+                            from vision import reset_crossing_tracker
+                            reset_crossing_tracker(camera_id)
+                    except Exception:
+                        pass
                     continue
                 if "base64," in text_data:
                     import base64
@@ -292,12 +386,30 @@ async def realtime_track_websocket(websocket: WebSocket):
             if frame is None or frame.size == 0:
                 continue
 
-            result = await asyncio.to_thread(track_raw_frame, frame, False)
+            result = await asyncio.to_thread(
+                track_raw_frame,
+                frame,
+                False,
+                0.15,
+                camera_id,
+                active_line_y,
+                True,
+                False,
+            )
             await websocket.send_json(result)
     except WebSocketDisconnect:
         pass
     except Exception:
         pass
+
+
+@app.post("/api/counting-line/reset")
+async def reset_counting_line_endpoint(
+    camera_id: Optional[int] = Query(None, description="Camera ID to reset (or None for all)")
+) -> Dict[str, Any]:
+    from vision import reset_crossing_tracker
+    reset_crossing_tracker(camera_id)
+    return {"status": "ok", "message": f"Counter for camera {camera_id} reset successfully"}
 
 
 @app.post("/api/analyze-traffic", response_model=AnalyzeTrafficResponse)
