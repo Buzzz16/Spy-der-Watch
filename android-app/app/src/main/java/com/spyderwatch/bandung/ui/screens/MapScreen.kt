@@ -6,25 +6,24 @@ import android.graphics.Paint
 import android.graphics.drawable.BitmapDrawable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarBorder
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -103,7 +102,6 @@ fun MapScreen(
                     val marker = Marker(mapView).apply {
                         position = GeoPoint(cam.lat, cam.lng)
                         title = cam.name
-                        snippet = "${cam.vendor} · ${cam.dinas}"
                         setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                         icon = when {
                             cam.uuid in state.favoriteUuids -> pinDrawables["fav"]
@@ -123,28 +121,29 @@ fun MapScreen(
             }
         )
 
-        // Top-left Legend Pill
+        // Minimal Icon + Count Pill (Top-Left)
         Row(
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(12.dp)
+                .padding(10.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xE6060913))
-                .border(1.5.dp, SpiderColors.InkBlack, RoundedCornerShape(8.dp))
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                .background(Color(0xDD060913))
+                .border(1.dp, SpiderColors.BorderSlate, RoundedCornerShape(8.dp))
+                .padding(horizontal = 8.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Icon(Icons.Filled.LocationOn, contentDescription = null, tint = SpiderColors.ElectricBlue, modifier = Modifier.size(14.dp))
             Text(
-                text = "PETA ${state.filteredCameras.size} CCTV BANDUNG",
+                text = "${state.filteredCameras.size}",
                 color = Color.White,
                 fontSize = 11.sp,
                 fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.ExtraBold
+                fontWeight = FontWeight.Bold
             )
         }
 
-        // Recenter to Bandung FAB
+        // Recenter FAB (Top-Right)
         FloatingActionButton(
             onClick = {
                 mapViewRef?.controller?.animateTo(
@@ -156,77 +155,60 @@ fun MapScreen(
             contentColor = SpiderColors.ElectricBlue,
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(12.dp)
-                .size(44.dp)
+                .padding(10.dp)
+                .size(40.dp)
         ) {
-            Icon(Icons.Filled.MyLocation, contentDescription = "Pusat Bandung")
+            Icon(Icons.Filled.MyLocation, contentDescription = "Pusat Bandung", modifier = Modifier.size(20.dp))
         }
 
-        // Selected Camera Bottom Card
+        // Compact Single-Row Selected Camera Pill (Bottom-Center — never blocks landscape map!)
         selectedPin?.let { cam ->
             val isFav = cam.uuid in state.favoriteUuids
-            Column(
+            Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(12.dp)
+                    .padding(10.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(SpiderColors.SurfaceNavy)
-                    .border(2.dp, SpiderColors.InkBlack, RoundedCornerShape(12.dp))
-                    .padding(12.dp)
+                    .border(1.5.dp, SpiderColors.ElectricBlue, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "#${cam.id.toString().padStart(3, '0')} · ${cam.vendor} · ${cam.dinas}",
-                            color = SpiderColors.ElectricBlue,
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = cam.name,
-                            color = Color.White,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "%.5f, %.5f".format(cam.lat, cam.lng),
-                            color = SpiderColors.TextSecondary,
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
+                Text(
+                    text = cam.name,
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
 
-                    IconButton(onClick = { viewModel.toggleFavorite(cam) }) {
-                        Icon(
-                            if (isFav) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                            contentDescription = "Favorit",
-                            tint = if (isFav) SpiderColors.ComicAmber else SpiderColors.TextSecondary
-                        )
-                    }
+                IconButton(onClick = { viewModel.toggleFavorite(cam) }, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        if (isFav) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                        contentDescription = "Favorit",
+                        tint = if (isFav) SpiderColors.ComicAmber else SpiderColors.TextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
 
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.width(4.dp))
 
-                Button(
-                    onClick = { onOpenMonitor(cam) },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = SpiderColors.SpiderCrimson),
-                    shape = RoundedCornerShape(8.dp)
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(SpiderColors.SpiderCrimson)
+                        .clickable { onOpenMonitor(cam) },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White)
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "TONTON LIVE & ANALISA AI ON-DEVICE",
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.ExtraBold
+                    Icon(
+                        Icons.Filled.PlayArrow,
+                        contentDescription = "Putar CCTV",
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }

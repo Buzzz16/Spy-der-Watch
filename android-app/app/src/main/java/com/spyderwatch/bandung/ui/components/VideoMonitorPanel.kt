@@ -7,8 +7,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,24 +21,32 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.DirectionsBus
+import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.LayersClear
+import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.TwoWheeler
 import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.StarBorder
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,6 +69,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -80,6 +91,7 @@ import kotlinx.coroutines.delay
 fun VideoMonitorPanel(
     state: SpyderWatchUiState,
     viewModel: SpyderWatchViewModel,
+    isLandscape: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -139,14 +151,14 @@ fun VideoMonitorPanel(
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(SpiderColors.SurfaceNavy)
-            .border(2.dp, SpiderColors.InkBlack, RoundedCornerShape(10.dp))
+            .border(1.5.dp, SpiderColors.BorderSlate, RoundedCornerShape(10.dp))
     ) {
-        // Header bar
+        // Minimal Camera Title Bar (Status dot + Name + Star only)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(SpiderColors.CardNavy)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -154,54 +166,41 @@ fun VideoMonitorPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f)
             ) {
+                val statusDot = when (cam?.status) {
+                    CameraAvailability.ONLINE -> SpiderColors.EmeraldGreen
+                    CameraAvailability.UNAVAILABLE -> SpiderColors.SpiderCrimson
+                    else -> SpiderColors.ElectricBlue
+                }
                 Box(
                     modifier = Modifier
-                        .background(SpiderColors.SpiderCrimson, RoundedCornerShape(4.dp))
-                        .border(1.5.dp, SpiderColors.InkBlack, RoundedCornerShape(4.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = "#${(cam?.id ?: 0).toString().padStart(3, '0')}",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                }
+                        .size(9.dp)
+                        .clip(CircleShape)
+                        .background(statusDot)
+                )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = cam?.name ?: "MEMUAT KAMERA...",
+                    text = cam?.name ?: "Memuat...",
                     color = Color.White,
-                    fontSize = 13.sp,
+                    fontSize = if (isLandscape) 12.sp else 13.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
-            Spacer(Modifier.width(6.dp))
-
-            val statusBg = when (cam?.status) {
-                CameraAvailability.ONLINE -> SpiderColors.EmeraldGreen
-                CameraAvailability.UNAVAILABLE -> SpiderColors.SpiderCrimson
-                else -> SpiderColors.ElectricBlue
-            }
-            Box(
-                modifier = Modifier
-                    .background(statusBg, RoundedCornerShape(4.dp))
-                    .border(1.dp, SpiderColors.InkBlack, RoundedCornerShape(4.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = cam?.status?.label ?: "SIAP",
-                    color = if (cam?.status == CameraAvailability.UNAVAILABLE) Color.White else SpiderColors.BgDeep,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
+            if (cam != null) {
+                IconButton(onClick = { viewModel.toggleFavorite(cam) }, modifier = Modifier.size(28.dp)) {
+                    Icon(
+                        if (isFav) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                        contentDescription = "Favorit",
+                        tint = if (isFav) SpiderColors.ComicAmber else SpiderColors.TextSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
 
-        // 16:9 Live Video Viewport + 0-Delay Canvas Overlay
+        // 16:9 Live Video Viewport — Overlays cleanly spread across corners (zero stacking!)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -222,7 +221,7 @@ fun VideoMonitorPanel(
                 }
             )
 
-            // 0-Delay Local Canvas Overlay (Boxes + Virtual Counting Line)
+            // 0-Delay Local Canvas Overlay
             if (state.showBoundingBoxes && state.streamError == null) {
                 DetectionOverlayCanvas(
                     state = state,
@@ -230,45 +229,98 @@ fun VideoMonitorPanel(
                 )
             }
 
-            // Top-right Congestion & FPS Badge
+            // Corner 1 (Top-Left): Recording dot + timer ONLY when recording
+            if (state.isRecording) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                        .background(Color(0xCC881337), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(Color.Red)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    val m = (state.recordingDurationSec / 60).toString().padStart(2, '0')
+                    val s = (state.recordingDurationSec % 60).toString().padStart(2, '0')
+                    Text(
+                        text = "$m:$s",
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            // Corner 2 (Top-Right): Single compact congestion status pill (no stacked FPS/ms clutter)
             val analysis = state.analysis
             val badgeBg = when (analysis.status) {
                 CongestionStatus.KOSONG -> SpiderColors.EmeraldGreen
                 CongestionStatus.NORMAL -> SpiderColors.ComicAmber
                 CongestionStatus.MACET -> SpiderColors.SpiderCrimson
             }
-            Column(
+            Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(8.dp),
-                horizontalAlignment = Alignment.End
+                    .padding(8.dp)
+                    .background(badgeBg, RoundedCornerShape(6.dp))
+                    .border(1.dp, SpiderColors.InkBlack, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 7.dp, vertical = 3.dp)
             ) {
-                Box(
+                Text(
+                    text = "${analysis.status.label} · ${analysis.totalVehicles}",
+                    color = if (analysis.status == CongestionStatus.MACET) Color.White else SpiderColors.BgDeep,
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+
+            // Corner 3 (Bottom-Left): Compact icon-only directional flow pill (↓ A  ↑ B)
+            if (state.isCountingLineEnabled && state.showBoundingBoxes && state.streamError == null) {
+                val lineStats = state.analysis.countingLine
+                Row(
                     modifier = Modifier
-                        .background(badgeBg, RoundedCornerShape(6.dp))
-                        .border(1.5.dp, SpiderColors.InkBlack, RoundedCornerShape(6.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .align(Alignment.BottomStart)
+                        .padding(8.dp)
+                        .background(Color(0xCC060913), RoundedCornerShape(6.dp))
+                        .border(1.dp, SpiderColors.ComicAmber.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(
-                        text = "${analysis.status.label.uppercase()} (${analysis.totalVehicles})",
-                        color = if (analysis.status == CongestionStatus.MACET) Color.White else SpiderColors.BgDeep,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                }
-                if (state.isAiEnabled && analysis.inferenceMs > 0) {
-                    Spacer(Modifier.height(4.dp))
-                    Box(
-                        modifier = Modifier
-                            .background(Color(0xCC060913), RoundedCornerShape(4.dp))
-                            .border(1.dp, SpiderColors.BorderSlate, RoundedCornerShape(4.dp))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Filled.ArrowDownward,
+                            contentDescription = "Arah A",
+                            tint = SpiderColors.EmeraldGreen,
+                            modifier = Modifier.size(12.dp)
+                        )
                         Text(
-                            text = "ON-DEVICE ${analysis.inferenceMs}ms · %.1f FPS".format(analysis.fps),
+                            text = "${lineStats.dirACount}",
+                            color = SpiderColors.EmeraldGreen,
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Filled.ArrowUpward,
+                            contentDescription = "Arah B",
+                            tint = SpiderColors.ElectricBlue,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = "${lineStats.dirBCount}",
                             color = SpiderColors.ElectricBlue,
-                            fontSize = 9.sp,
+                            fontSize = 10.sp,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold
                         )
@@ -276,105 +328,28 @@ fun VideoMonitorPanel(
                 }
             }
 
-            // Active Recording Indicator (Top-Left)
-            if (state.isRecording) {
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(8.dp)
-                        .background(Color(0xDD881337), RoundedCornerShape(6.dp))
-                        .border(1.5.dp, SpiderColors.SpiderCrimson, RoundedCornerShape(6.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(Color.Red)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    val m = (state.recordingDurationSec / 60).toString().padStart(2, '0')
-                    val s = (state.recordingDurationSec % 60).toString().padStart(2, '0')
-                    Text(
-                        text = "REC ${state.recordMode.label.uppercase()} $m:$s",
-                        color = Color.White,
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            // Directional Flow HUD (Bottom-Left)
-            if (state.isCountingLineEnabled && state.showBoundingBoxes && state.streamError == null) {
-                val lineStats = state.analysis.countingLine
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(8.dp)
-                        .background(Color(0xDD060913), RoundedCornerShape(6.dp))
-                        .border(1.dp, SpiderColors.ComicAmber, RoundedCornerShape(6.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "ARUS: ${lineStats.totalCrossed}",
-                        color = Color.White,
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                    Text(
-                        text = "A:${lineStats.dirACount}",
-                        color = SpiderColors.EmeraldGreen,
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "B:${lineStats.dirBCount}",
-                        color = SpiderColors.ElectricBlue,
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            // Buffering Overlay
+            // Buffering Indicator
             if (state.isBuffering && state.streamError == null) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0xB8060913)),
+                        .background(Color(0x99060913)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(
-                            color = SpiderColors.ElectricBlue,
-                            strokeWidth = 3.dp,
-                            modifier = Modifier.size(32.dp)
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = "Menghubungkan langsung ke Pelindung Bandung...",
-                            color = Color.White,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                    CircularProgressIndicator(
+                        color = SpiderColors.ElectricBlue,
+                        strokeWidth = 3.dp,
+                        modifier = Modifier.size(28.dp)
+                    )
                 }
             }
 
-            // Genuine Stream Unavailable Overlay (ONLY when live connection actually fails)
+            // Minimal Unavailable Overlay (icon + retry icon button only!)
             if (state.streamError != null) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color(0xEA060913))
-                        .padding(16.dp),
+                        .background(Color(0xE0060913)),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -382,49 +357,47 @@ fun VideoMonitorPanel(
                             imageVector = Icons.Filled.VideocamOff,
                             contentDescription = "Tidak Tersedia",
                             tint = SpiderColors.SpiderCrimson,
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.size(30.dp)
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "LAYANAN STREAM TIDAK TERSEDIA",
-                            color = Color.White,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                        Text(
-                            text = state.streamError,
+                            text = "Stream tidak tersedia",
                             color = SpiderColors.TextSecondary,
-                            fontSize = 10.sp,
-                            maxLines = 2
+                            fontSize = 11.sp
                         )
-                        Spacer(Modifier.height(10.dp))
-                        Button(
-                            onClick = { playerManager.retry() },
-                            colors = ButtonDefaults.buttonColors(containerColor = SpiderColors.ComicAmber),
-                            shape = RoundedCornerShape(6.dp)
+                        Spacer(Modifier.height(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(SpiderColors.ComicAmber)
+                                .clickable { playerManager.retry() }
+                                .padding(8.dp)
                         ) {
-                            Icon(Icons.Filled.Refresh, contentDescription = null, tint = SpiderColors.BgDeep, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Coba Hubungkan Ulang", color = SpiderColors.BgDeep, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Icon(
+                                Icons.Filled.Refresh,
+                                contentDescription = "Coba Lagi",
+                                tint = SpiderColors.BgDeep,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                     }
                 }
             }
         }
 
-        // Line Position Interactive Slider (expandable)
+        // Expandable Counting Line Slider (compact)
         if (showLineSlider) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(SpiderColors.CardNavy)
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                    .padding(horizontal = 10.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Garis ${(state.countingLineY * 100).toInt()}%",
+                    text = "${(state.countingLineY * 100).toInt()}%",
                     color = SpiderColors.ComicAmber,
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold
                 )
@@ -434,209 +407,171 @@ fun VideoMonitorPanel(
                     valueRange = 0.25f..0.80f,
                     modifier = Modifier
                         .weight(1f)
-                        .padding(horizontal = 8.dp),
+                        .padding(horizontal = 6.dp),
                     colors = SliderDefaults.colors(
                         thumbColor = SpiderColors.ComicAmber,
                         activeTrackColor = SpiderColors.ComicAmber
                     )
                 )
-                IconButton(onClick = { viewModel.resetCountingLine() }, modifier = Modifier.size(32.dp)) {
+                IconButton(onClick = { viewModel.resetCountingLine() }, modifier = Modifier.size(28.dp)) {
                     Icon(
                         imageVector = Icons.Filled.RestartAlt,
                         contentDescription = "Reset Hitungan",
-                        tint = SpiderColors.SpiderCrimson
+                        tint = SpiderColors.SpiderCrimson,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
         }
 
-        // Tactical Action Control Bar
-        Row(
+        // Clean Spread-Out Icon-Only Action Bar (evenly spaced across full width + scrollable on narrow screens)
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(SpiderColors.SurfaceNavy)
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                ControlPill(
-                    label = "AI",
-                    active = state.isAiEnabled,
-                    activeBg = SpiderColors.EmeraldGreen,
-                    onClick = { viewModel.toggleAiEnabled() }
-                ) {
-                    Icon(Icons.Filled.Memory, contentDescription = "Toggle AI", modifier = Modifier.size(14.dp))
-                }
+            Row(
+                modifier = Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .widthIn(min = maxWidth)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+            ActionIconChip(
+                icon = Icons.Filled.Memory,
+                contentDesc = "Toggle AI",
+                active = state.isAiEnabled,
+                activeBg = SpiderColors.EmeraldGreen,
+                onClick = { viewModel.toggleAiEnabled() }
+            )
 
-                ControlPill(
-                    label = "Box",
-                    active = state.showBoundingBoxes,
-                    activeBg = SpiderColors.ElectricBlue,
-                    onClick = { viewModel.toggleBoundingBoxes() }
-                ) {
-                    Icon(
-                        if (state.showBoundingBoxes) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
-                        contentDescription = "Kotak AI",
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
+            ActionIconChip(
+                icon = if (state.showBoundingBoxes) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
+                contentDesc = "Kotak AI",
+                active = state.showBoundingBoxes,
+                activeBg = SpiderColors.ElectricBlue,
+                onClick = { viewModel.toggleBoundingBoxes() }
+            )
 
-                ControlPill(
-                    label = "Garis",
-                    active = state.isCountingLineEnabled,
-                    activeBg = SpiderColors.ComicAmber,
-                    onClick = {
-                        if (!state.isCountingLineEnabled) {
-                            viewModel.toggleCountingLine()
-                            showLineSlider = true
-                        } else {
-                            showLineSlider = !showLineSlider
-                        }
-                    }
-                ) {
-                    Icon(Icons.Filled.Tune, contentDescription = "Garis Hitung", modifier = Modifier.size(14.dp))
-                }
-
-                // Record MP4 button
-                ControlPill(
-                    label = if (state.isRecording) "Stop" else "Rec",
-                    active = state.isRecording,
-                    activeBg = SpiderColors.SpiderCrimson,
-                    activeTextColor = Color.White,
-                    onClick = {
-                        if (state.isRecording) viewModel.stopRecording() else viewModel.startRecording()
-                    }
-                ) {
-                    Icon(
-                        if (state.isRecording) Icons.Filled.Stop else Icons.Filled.FiberManualRecord,
-                        contentDescription = "Rekam MP4",
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // Toggle Record Mode (Murni / AI HUD)
-                Text(
-                    text = state.recordMode.label,
-                    color = SpiderColors.TextSecondary,
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(SpiderColors.CardNavy)
-                        .clickable {
-                            viewModel.setRecordMode(
-                                if (state.recordMode == RecordMode.AI_HUD) RecordMode.CLEAN else RecordMode.AI_HUD
-                            )
-                        }
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
-                )
-
-                IconButton(onClick = { viewModel.toggleMuted() }, modifier = Modifier.size(32.dp)) {
-                    Icon(
-                        if (state.isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                        contentDescription = "Audio",
-                        tint = SpiderColors.TextSecondary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-
-                if (cam != null) {
-                    IconButton(onClick = { viewModel.toggleFavorite(cam) }, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            if (isFav) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                            contentDescription = "Favorit",
-                            tint = if (isFav) SpiderColors.ComicAmber else SpiderColors.TextSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
+            ActionIconChip(
+                icon = Icons.Filled.Tune,
+                contentDesc = "Garis Hitung",
+                active = state.isCountingLineEnabled,
+                activeBg = SpiderColors.ComicAmber,
+                onClick = {
+                    if (!state.isCountingLineEnabled) {
+                        viewModel.toggleCountingLine()
+                        showLineSlider = true
+                    } else {
+                        showLineSlider = !showLineSlider
                     }
                 }
+            )
 
-                IconButton(onClick = { playerManager.retry() }, modifier = Modifier.size(32.dp)) {
-                    Icon(
-                        Icons.Filled.Refresh,
-                        contentDescription = "Muat Ulang",
-                        tint = SpiderColors.ElectricBlue,
-                        modifier = Modifier.size(18.dp)
+            ActionIconChip(
+                icon = if (state.isRecording) Icons.Filled.Stop else Icons.Filled.FiberManualRecord,
+                contentDesc = "Rekam MP4",
+                active = state.isRecording,
+                activeBg = SpiderColors.SpiderCrimson,
+                activeIconColor = Color.White,
+                onClick = {
+                    if (state.isRecording) viewModel.stopRecording() else viewModel.startRecording()
+                }
+            )
+
+            ActionIconChip(
+                icon = if (state.recordMode == RecordMode.AI_HUD) Icons.Filled.Layers else Icons.Filled.LayersClear,
+                contentDesc = "Mode Rekaman HUD / Murni",
+                active = state.recordMode == RecordMode.AI_HUD,
+                activeBg = SpiderColors.CardNavy,
+                activeIconColor = SpiderColors.ComicAmber,
+                onClick = {
+                    viewModel.setRecordMode(
+                        if (state.recordMode == RecordMode.AI_HUD) RecordMode.CLEAN else RecordMode.AI_HUD
                     )
                 }
+            )
+
+            ActionIconChip(
+                icon = if (state.isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                contentDesc = "Audio",
+                active = !state.isMuted,
+                activeBg = SpiderColors.ElectricBlue,
+                onClick = { viewModel.toggleMuted() }
+            )
+
+            ActionIconChip(
+                icon = Icons.Filled.Refresh,
+                contentDesc = "Muat Ulang",
+                active = false,
+                activeBg = SpiderColors.ElectricBlue,
+                onClick = { playerManager.retry() }
+            )
             }
         }
 
-        // Compact 4-Class Breakdown Bar
+        // Spread-Out Icon-Only 4-Class Vehicle Count Bar (no debug text)
         val bd = state.analysis.breakdown
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(SpiderColors.BgDeep)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            VehicleStatMini("Mobil", bd[VehicleClass.CAR] ?: 0, SpiderColors.ElectricBlue)
-            VehicleStatMini("Motor", bd[VehicleClass.MOTORCYCLE] ?: 0, SpiderColors.ComicAmber)
-            VehicleStatMini("Bus", bd[VehicleClass.BUS] ?: 0, SpiderColors.EmeraldGreen)
-            VehicleStatMini("Truk", bd[VehicleClass.TRUCK] ?: 0, SpiderColors.SpiderCrimson)
-            Text(
-                text = state.aiProviderLabel,
-                color = SpiderColors.TextSecondary,
-                fontSize = 9.sp,
-                fontFamily = FontFamily.Monospace
-            )
+            VehicleIconStat(Icons.Filled.DirectionsCar, bd[VehicleClass.CAR] ?: 0, SpiderColors.ElectricBlue, "Mobil")
+            VehicleIconStat(Icons.Filled.TwoWheeler, bd[VehicleClass.MOTORCYCLE] ?: 0, SpiderColors.ComicAmber, "Motor")
+            VehicleIconStat(Icons.Filled.DirectionsBus, bd[VehicleClass.BUS] ?: 0, SpiderColors.EmeraldGreen, "Bus")
+            VehicleIconStat(Icons.Filled.LocalShipping, bd[VehicleClass.TRUCK] ?: 0, SpiderColors.SpiderCrimson, "Truk")
         }
     }
 }
 
 @Composable
-private fun ControlPill(
-    label: String,
+private fun ActionIconChip(
+    icon: ImageVector,
+    contentDesc: String,
     active: Boolean,
     activeBg: Color,
-    activeTextColor: Color = SpiderColors.BgDeep,
-    onClick: () -> Unit,
-    icon: @Composable () -> Unit
+    activeIconColor: Color = SpiderColors.BgDeep,
+    onClick: () -> Unit
 ) {
-    Row(
+    Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
+            .size(34.dp)
+            .clip(RoundedCornerShape(8.dp))
             .background(if (active) activeBg else SpiderColors.CardNavy)
-            .border(1.dp, if (active) SpiderColors.InkBlack else SpiderColors.BorderSlate, RoundedCornerShape(6.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp)
+            .border(1.dp, if (active) SpiderColors.InkBlack else SpiderColors.BorderSlate, RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
     ) {
-        val contentColor = if (active) activeTextColor else SpiderColors.TextSecondary
-        androidx.compose.runtime.CompositionLocalProvider(
-            androidx.compose.material3.LocalContentColor provides contentColor
-        ) {
-            icon()
-            Text(
-                text = label,
-                color = contentColor,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDesc,
+            tint = if (active) activeIconColor else SpiderColors.TextSecondary,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 
 @Composable
-private fun VehicleStatMini(label: String, count: Int, accent: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier = Modifier
-                .size(7.dp)
-                .clip(CircleShape)
-                .background(accent)
+private fun VehicleIconStat(icon: ImageVector, count: Int, accent: Color, desc: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = desc,
+            tint = accent,
+            modifier = Modifier.size(15.dp)
         )
-        Spacer(Modifier.width(4.dp))
         Text(
-            text = "$label: $count",
+            text = "$count",
             color = SpiderColors.TextPrimary,
-            fontSize = 10.sp,
+            fontSize = 11.sp,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.Bold
         )
@@ -651,7 +586,7 @@ private fun DetectionOverlayCanvas(
     val labelTextPaint = remember {
         Paint().apply {
             color = android.graphics.Color.BLACK
-            textSize = 26f
+            textSize = 22f
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             isAntiAlias = true
         }
@@ -659,7 +594,7 @@ private fun DetectionOverlayCanvas(
     val lineTextPaint = remember {
         Paint().apply {
             color = android.graphics.Color.rgb(251, 191, 36)
-            textSize = 24f
+            textSize = 20f
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             isAntiAlias = true
         }
@@ -669,21 +604,21 @@ private fun DetectionOverlayCanvas(
         val w = size.width
         val h = size.height
 
-        // 1. Virtual Counting Line
+        // 1. Minimal Virtual Counting Line
         if (state.isCountingLineEnabled) {
             val ly = state.countingLineY * h
             drawLine(
                 color = SpiderColors.ComicAmber,
                 start = Offset(0f, ly),
                 end = Offset(w, ly),
-                strokeWidth = 4f,
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(16f, 10f), 0f)
+                strokeWidth = 3f,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f)
             )
-            drawContext.canvas.nativeCanvas.drawText("▲ ARAH B (KELUAR)", 14f, (ly - 10f).coerceAtLeast(24f), lineTextPaint)
-            drawContext.canvas.nativeCanvas.drawText("▼ ARAH A (MASUK)", 14f, (ly + 26f).coerceAtMost(h - 10f), lineTextPaint)
+            drawContext.canvas.nativeCanvas.drawText("▲ B", 10f, (ly - 8f).coerceAtLeast(22f), lineTextPaint)
+            drawContext.canvas.nativeCanvas.drawText("▼ A", 10f, (ly + 22f).coerceAtMost(h - 8f), lineTextPaint)
         }
 
-        // 2. Tracked Bounding Boxes (0-Delay direct canvas draw)
+        // 2. Clean 0-Delay Bounding Boxes
         for (det in state.analysis.detections) {
             val left = det.x1 * w
             val top = det.y1 * h
@@ -699,7 +634,7 @@ private fun DetectionOverlayCanvas(
             }
 
             drawRect(
-                color = color.copy(alpha = 0.16f),
+                color = color.copy(alpha = 0.14f),
                 topLeft = Offset(left, top),
                 size = Size(boxW, boxH)
             )
@@ -707,31 +642,28 @@ private fun DetectionOverlayCanvas(
                 color = color,
                 topLeft = Offset(left, top),
                 size = Size(boxW, boxH),
-                style = Stroke(width = 4f)
+                style = Stroke(width = 3f)
             )
 
-            // Centroid marker
             drawCircle(
                 color = Color.Red,
-                radius = 5f,
+                radius = 4f,
                 center = Offset(det.centerX * w, det.centerY * h)
             )
 
             val label = buildString {
                 append(det.vehicleClass.labelId)
-                append(" ")
-                append("%.2f".format(det.confidence))
                 det.trackId?.let { append(" #$it") }
                 if (det.isCrossed) append(" ✓")
             }
             val textW = labelTextPaint.measureText(label)
-            val pillTop = (top - 30f).coerceAtLeast(0f)
+            val pillTop = (top - 24f).coerceAtLeast(0f)
             drawRect(
                 color = color,
                 topLeft = Offset(left, pillTop),
-                size = Size(textW + 14f, 30f)
+                size = Size(textW + 10f, 24f)
             )
-            drawContext.canvas.nativeCanvas.drawText(label, left + 7f, pillTop + 22f, labelTextPaint)
+            drawContext.canvas.nativeCanvas.drawText(label, left + 5f, pillTop + 18f, labelTextPaint)
         }
     }
 }
