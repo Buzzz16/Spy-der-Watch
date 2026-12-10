@@ -216,3 +216,27 @@ Sistem telah dilengkapi dengan 17 kontrol keamanan terverifikasi:
 * **Operational Controls**: Incident Response (IR), Maintenance Mode (MA), Media Protection (MP), Contingency Planning & Backup (CP), Configuration Management (CM).
 * **Management Controls**: Certification & Assessment (CA), Planning (PL), Risk Assessment (RA), System Acquisition (SA).
 * Akses dashboard tata kelola keamanan melalui tombol perisai **"Tata Kelola Keamanan (NIST / ISO)"** di pojok kanan atas aplikasi.
+
+---
+
+## Aplikasi Android Native (`.apk` — 100% Standalone Tanpa Server)
+
+Versi mobile native (**Kotlin + Jetpack Compose**) tersedia di folder [`android-app/`](android-app/) dan dirancang berjalan **100% mandiri langsung di HP Android (Android 8.0+ / API 26)** tanpa memerlukan server backend Python:
+
+* **Direct Live HLS Stream (Tanpa Proxy)**: Terhubung langsung ke `pelindung.bandung.go.id` via Media3 ExoPlayer + OkHttp kustom (header `Referer`/`Origin` + SSL terisolasi). Tidak ada kamera yang di-set mati secara statis — status hanya berubah menjadi *Tidak Tersedia* bila stream benar-benar gagal saat dicoba.
+* **On-Device Edge AI (YOLOv8 INT8 ONNX)**: Menggunakan model mobile terkuantisasi `best_mobile.onnx` (~11 MB, 74% lebih kecil dari FP32) + **ByteTrack-Lite** + **Virtual Counting Line A/B** dengan overlay `Canvas` 0-delay.
+* **Peta OpenStreetMap 436 Titik CCTV**: Interaktif dengan OSMDroid (tanpa API key berbayar).
+* **Rekam Video `.mp4` + SHA-256**: Mode Murni & AI HUD tersimpan otomatis ke Galeri (`Movies/SpyderWatch`) beserta hash integritas SHA-256.
+* **Tata Kelola Keamanan Mobile**: 17 kontrol NIST SP 800-53 / ISO 27001, Audit Log berantai SHA-256 (Room SQLite), dan pelaporan insiden.
+
+### Download `.apk` dari GitHub Releases (Otomatis via GitHub Actions)
+1. Buka tab **[Releases](https://github.com/Buzzz16/Spy-der-Watch/releases)** (atau jalankan workflow **Build & Release Android APK** di tab **Actions**).
+2. Unduh file **`Spy-der-Watch-Bandung.apk`** dan instal di perangkat Android Anda.
+
+### Build `.apk` Secara Lokal (Windows)
+```powershell
+cd android-app
+.\gradlew.bat testDebugUnitTest assembleDebug
+# Output APK: android-app\app\build\outputs\apk\debug\app-debug.apk
+```
+*(Detail arsitektur 7 fase lengkap tersedia di [`plan.md`](plan.md).)*
