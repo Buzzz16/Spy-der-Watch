@@ -1,6 +1,7 @@
 package com.spyderwatch.bandung.ui.screens
 
 import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -39,9 +40,13 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,21 +54,55 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.spyderwatch.bandung.player.CctvPlayerManager
 import com.spyderwatch.bandung.ui.SpyderWatchViewModel
 import com.spyderwatch.bandung.ui.components.VideoMonitorPanel
 import com.spyderwatch.bandung.ui.theme.SpiderColors
 
 @Composable
 fun MainScreen(viewModel: SpyderWatchViewModel) {
+    val context = LocalContext.current
     val state by viewModel.uiState.collectAsState()
     var activeNavTab by rememberSaveable { mutableIntStateOf(0) }
+    var isVideoFullscreen by rememberSaveable { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    // Single persistent ExoPlayer instance across Normal <-> Fullscreen and Portrait <-> Landscape (zero re-buffering!)
+    val playerManager = remember {
+        CctvPlayerManager(
+            context = context,
+            onBufferingChanged = { viewModel.onBufferingChanged(it) },
+            onStreamPlaying = { cam, _ -> viewModel.onStreamPlaying(cam) },
+            onStreamUnavailable = { cam, reason -> viewModel.onStreamUnavailable(cam, reason) }
+        )
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            playerManager.release()
+        }
+    }
+
+    LaunchedEffect(state.activeCamera?.uuid) {
+        val cam = state.activeCamera ?: return@LaunchedEffect
+        playerManager.playCamera(cam)
+    }
+
+    LaunchedEffect(state.isMuted) {
+        playerManager.setMuted(state.isMuted)
+    }
+
+    // Pressing Android Back while in Fullscreen returns smoothly to normal Monitor view
+    BackHandler(enabled = isVideoFullscreen) {
+        isVideoFullscreen = false
+    }
 
     val navItems = listOf(
         Triple("Monitor", Icons.Filled.Videocam, 0),
@@ -71,8 +110,19 @@ fun MainScreen(viewModel: SpyderWatchViewModel) {
         Triple("Daftar", Icons.AutoMirrored.Filled.FormatListBulleted, 2)
     )
 
-    if (isLandscape) {
-        // LANDSCAPE COCKPIT LAYOUT: Compact Icon NavigationRail on Left + Full Height Split Content!
+    if (isVideoFullscreen) {
+        // FULLSCREEN CCTV MODE: Bottom tabs / NavRail / Top Bar completely hidden; proportional feature dock stays at bottom!
+        VideoMonitorPanel(
+            state = state,
+            viewModel = viewModel,
+            playerManager = playerManager,
+            isLandscape = isLandscape,
+            isFullscreen = true,
+            onToggleFullscreen = { isVideoFullscreen = false },
+            modifier = Modifier.fillMaxSize()
+        )
+    } else if (isLandscape) {
+        // LANDSCAPE COCKPIT LAYOUT: Compact Icon NavigationRail on Left + Full Height Split Content
         Row(
             modifier = Modifier
                 .fillMaxSize()
@@ -112,7 +162,6 @@ fun MainScreen(viewModel: SpyderWatchViewModel) {
                 Spacer(Modifier.weight(1f))
             }
 
-            // Main Content Area (Landscape)
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -120,7 +169,6 @@ fun MainScreen(viewModel: SpyderWatchViewModel) {
             ) {
                 when (activeNavTab) {
                     0 -> {
-                        // Side-by-side Split: Scrollable Video Panel (Left 60%) + Scrollable CCTV List (Right 40%)
                         Row(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -137,7 +185,10 @@ fun MainScreen(viewModel: SpyderWatchViewModel) {
                                 VideoMonitorPanel(
                                     state = state,
                                     viewModel = viewModel,
-                                    isLandscape = true
+                                    playerManager = playerManager,
+                                    isLandscape = true,
+                                    isFullscreen = false,
+                                    onToggleFullscreen = { isVideoFullscreen = true }
                                 )
                             }
 
@@ -248,7 +299,6 @@ fun MainScreen(viewModel: SpyderWatchViewModel) {
             ) {
                 when (activeNavTab) {
                     0 -> {
-                        // Unified LazyColumn: Video + Filter + 436 Cameras ALL scroll smoothly together!
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(top = 6.dp, bottom = 14.dp),
@@ -258,7 +308,10 @@ fun MainScreen(viewModel: SpyderWatchViewModel) {
                                 VideoMonitorPanel(
                                     state = state,
                                     viewModel = viewModel,
+                                    playerManager = playerManager,
                                     isLandscape = false,
+                                    isFullscreen = false,
+                                    onToggleFullscreen = { isVideoFullscreen = true },
                                     modifier = Modifier.padding(horizontal = 10.dp)
                                 )
                             }
