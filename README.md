@@ -239,4 +239,4 @@ cd android-app
 .\gradlew.bat testDebugUnitTest assembleDebug
 # Output APK: android-app\app\build\outputs\apk\debug\app-debug.apk
 ```
-*(Detail arsitektur 7 fase lengkap tersedia di [`plan.md`](plan.md).)*
+*(Detail arsitektur 7 fase tersedia di [`plan.md`](plan.md), dan aturan wajib penomoran versi 4-level `MAJOR.MINOR.PATCH.HOTFIX` + panduan Keystore Auto-Update tersedia di [`VERSIONING.md`](VERSIONING.md).)*

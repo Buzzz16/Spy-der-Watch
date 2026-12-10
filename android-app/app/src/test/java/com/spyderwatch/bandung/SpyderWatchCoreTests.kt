@@ -7,6 +7,7 @@ import com.spyderwatch.bandung.data.local.AuditLogEntity
 import com.spyderwatch.bandung.data.model.DetectionBox
 import com.spyderwatch.bandung.data.model.VehicleClass
 import com.spyderwatch.bandung.data.network.UrlNormalizer
+import com.spyderwatch.bandung.data.update.SemVerComparator
 import com.spyderwatch.bandung.security.AuditChainCrypto
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -155,5 +156,27 @@ class SpyderWatchCoreTests {
         // Tamper details on rec1 -> chain must fail verification
         val tampered = rec1.copy(details = "tampered")
         assertFalse(AuditChainCrypto.verifyChain(listOf(tampered, rec2)))
+    }
+
+    @Test
+    fun semVerComparatorRanksFourLevelVersionsAndComputesMonotonicCode() {
+        // Hotfix bump (4th digit)
+        assertTrue(SemVerComparator.isNewer("android-v1.2.0.1", "1.2.0.0-debug"))
+        // Patch bump beats any hotfix
+        assertTrue(SemVerComparator.isNewer("android-v1.2.1.0", "1.2.0.9"))
+        // Minor bump beats any patch
+        assertTrue(SemVerComparator.isNewer("v1.3.0.0", "1.2.9.9"))
+        // Major bump beats any minor
+        assertTrue(SemVerComparator.isNewer("android-v2.0.0.0", "1.9.9.9"))
+        // Equal versions are NOT newer
+        assertFalse(SemVerComparator.isNewer("android-v1.2.0.0", "1.2.0.0-debug"))
+        assertFalse(SemVerComparator.isNewer("1.2.0", "1.2.0.0"))
+
+        // Monotonic versionCode formula
+        assertEquals(1_000_000, SemVerComparator.computeVersionCode("1.0.0.0"))
+        assertEquals(1_000_001, SemVerComparator.computeVersionCode("1.0.0.1"))
+        assertEquals(1_000_100, SemVerComparator.computeVersionCode("1.0.1.0"))
+        assertEquals(1_020_000, SemVerComparator.computeVersionCode("android-v1.2.0.0"))
+        assertEquals(2_000_000, SemVerComparator.computeVersionCode("2.0.0.0"))
     }
 }

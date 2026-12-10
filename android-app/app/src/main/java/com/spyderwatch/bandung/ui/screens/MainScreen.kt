@@ -21,15 +21,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -160,6 +164,11 @@ fun MainScreen(viewModel: SpyderWatchViewModel) {
                     )
                 }
                 Spacer(Modifier.weight(1f))
+                UpdateIconButton(
+                    hasUpdate = state.availableUpdate != null,
+                    onClick = { viewModel.checkForAppUpdate(silent = false) }
+                )
+                Spacer(Modifier.height(6.dp))
             }
 
             Box(
@@ -259,13 +268,28 @@ fun MainScreen(viewModel: SpyderWatchViewModel) {
                         )
                     }
 
-                    Text(
-                        text = "${state.cameras.size} CCTV",
-                        color = SpiderColors.ElectricBlue,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "v${state.currentAppVersion}",
+                            color = SpiderColors.TextSecondary,
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                        Text(
+                            text = "${state.cameras.size}",
+                            color = SpiderColors.ElectricBlue,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold
+                        )
+                        UpdateIconButton(
+                            hasUpdate = state.availableUpdate != null,
+                            onClick = { viewModel.checkForAppUpdate(silent = false) }
+                        )
+                    }
                 }
             },
             bottomBar = {
@@ -354,6 +378,97 @@ fun MainScreen(viewModel: SpyderWatchViewModel) {
         }
     }
 
+    // In-App GitHub Releases Update Dialog
+    if (state.showUpdateDialog) {
+        val upd = state.availableUpdate
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissUpdateDialog() },
+            containerColor = SpiderColors.SurfaceNavy,
+            titleContentColor = Color.White,
+            textContentColor = SpiderColors.TextPrimary,
+            title = {
+                Text(
+                    text = if (upd != null) "Update Tersedia (v${upd.latestVersion})" else "Cek Pembaruan Aplikasi",
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 15.sp
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Versi terpasang: v${state.currentAppVersion}",
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = SpiderColors.TextSecondary
+                    )
+                    if (upd != null) {
+                        val sizeMb = upd.apkSizeBytes / (1024f * 1024f)
+                        Text(
+                            text = "Versi baru: v${upd.latestVersion} (%.1f MB)".format(sizeMb),
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = SpiderColors.EmeraldGreen,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = upd.releaseNotes.take(280),
+                            fontSize = 11.sp,
+                            color = SpiderColors.TextPrimary
+                        )
+                    }
+                    if (state.isCheckingUpdate || state.isDownloadingUpdate) {
+                        Spacer(Modifier.height(4.dp))
+                        if (state.isDownloadingUpdate) {
+                            LinearProgressIndicator(
+                                progress = { state.updateDownloadProgress },
+                                modifier = Modifier.fillMaxWidth(),
+                                color = SpiderColors.ElectricBlue,
+                                trackColor = SpiderColors.BorderSlate
+                            )
+                            Text(
+                                text = "${(state.updateDownloadProgress * 100).toInt()}%",
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = SpiderColors.ElectricBlue
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = SpiderColors.ElectricBlue,
+                                trackColor = SpiderColors.BorderSlate
+                            )
+                        }
+                    }
+                    state.updateStatusMessage?.let { msg ->
+                        Text(
+                            text = msg,
+                            fontSize = 11.sp,
+                            color = SpiderColors.ComicAmber
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                if (upd != null && !state.isDownloadingUpdate) {
+                    TextButton(onClick = { viewModel.downloadAndInstallUpdate() }) {
+                        Text(
+                            text = if (state.downloadedApkFile != null) "Pasang Update" else "Update Sekarang",
+                            color = SpiderColors.EmeraldGreen,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+            },
+            dismissButton = {
+                if (!state.isDownloadingUpdate) {
+                    TextButton(onClick = { viewModel.dismissUpdateDialog() }) {
+                        Text("Tutup", color = SpiderColors.TextSecondary)
+                    }
+                }
+            }
+        )
+    }
+
     // Recording Completed Dialog (compact)
     state.lastRecording?.let { rec ->
         AlertDialog(
@@ -392,5 +507,30 @@ fun MainScreen(viewModel: SpyderWatchViewModel) {
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun UpdateIconButton(
+    hasUpdate: Boolean,
+    onClick: () -> Unit
+) {
+    Box(contentAlignment = Alignment.TopEnd) {
+        IconButton(onClick = onClick, modifier = Modifier.size(30.dp)) {
+            Icon(
+                imageVector = Icons.Filled.SystemUpdate,
+                contentDescription = "Cek Update",
+                tint = if (hasUpdate) SpiderColors.EmeraldGreen else SpiderColors.TextSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        if (hasUpdate) {
+            Box(
+                modifier = Modifier
+                    .padding(top = 4.dp, end = 4.dp)
+                    .size(7.dp)
+                    .background(SpiderColors.ComicAmber, CircleShape)
+            )
+        }
     }
 }

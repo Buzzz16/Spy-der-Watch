@@ -4,6 +4,7 @@ import android.app.Application
 import android.graphics.Bitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.spyderwatch.bandung.BuildConfig
 import com.spyderwatch.bandung.SpyderWatchApp
 import com.spyderwatch.bandung.ai.ByteTrackLite
 import com.spyderwatch.bandung.ai.LineCrossingEngine
@@ -18,10 +19,15 @@ import com.spyderwatch.bandung.data.model.CountingLineStats
 import com.spyderwatch.bandung.data.model.RecordMode
 import com.spyderwatch.bandung.data.model.TrafficAnalysisState
 import com.spyderwatch.bandung.data.model.VehicleClass
+import com.spyderwatch.bandung.data.update.AppUpdateInfo
+import com.spyderwatch.bandung.data.update.AppUpdateManager
+import com.spyderwatch.bandung.data.update.SemVerComparator
+import com.spyderwatch.bandung.data.update.UpdateCheckResult
 import com.spyderwatch.bandung.recorder.CctvVideoRecorder
 import com.spyderwatch.bandung.recorder.RecordingResult
 import com.spyderwatch.bandung.security.AuditVerificationResult
 import com.spyderwatch.bandung.security.SecurityControlItem
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -68,7 +74,16 @@ data class SpyderWatchUiState(
     val auditVerification: AuditVerificationResult? = null,
     val verifiedMediaMatch: RecordedMediaEntity? = null,
     val verifiedMediaChecked: Boolean = false,
-    val optionalRemoteServerUrl: String = ""
+    val optionalRemoteServerUrl: String = "",
+    // In-App GitHub Releases Auto-Updater state
+    val currentAppVersion: String = SemVerComparator.cleanVersion(BuildConfig.VERSION_NAME),
+    val availableUpdate: AppUpdateInfo? = null,
+    val showUpdateDialog: Boolean = false,
+    val isCheckingUpdate: Boolean = false,
+    val isDownloadingUpdate: Boolean = false,
+    val updateDownloadProgress: Float = 0f,
+    val updateStatusMessage: String? = null,
+    val downloadedApkFile: File? = null
 ) {
     val filteredCameras: List<CctvCamera>
         get() {
@@ -117,12 +132,116 @@ class SpyderWatchViewModel(application: Application) : AndroidViewModel(applicat
     private val byteTrack = ByteTrackLite()
     private val lineCrossing = LineCrossingEngine()
     private val videoRecorder = CctvVideoRecorder(application)
+    private val appUpdateManager = AppUpdateManager(application)
     private var recordingTimerJob: Job? = null
 
     init {
         observeFavorites()
         loadCamerasInitial()
         warmUpDetectorAsync()
+        checkForAppUpdate(silent = true)
+    }
+
+    fun checkForAppUpdate(silent: Boolean = false) {
+        if (_uiState.value.isCheckingUpdate || _uiState.value.isDownloadingUpdate) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isCheckingUpdate = true,
+                    showUpdateDialog = if (silent) it.showUpdateDialog else true,
+                    updateStatusMessage = if (silent) null else "Memeriksa rilis terbaru di GitHub..."
+                )
+            }
+            when (val res = appUpdateManager.checkForUpdate(BuildConfig.VERSION_NAME)) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    _uiState.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            availableUpdate = res.info,
+                            showUpdateDialog = true,
+                            updateStatusMessage = null
+                        )
+                    }
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    _uiState.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            availableUpdate = null,
+                            updateStatusMessage = if (silent) null else "Aplikasi sudah versi terbaru (v${res.currentVersion})"
+                        )
+                    }
+                }
+                is UpdateCheckResult.Error -> {
+                    _uiState.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            updateStatusMessage = if (silent) null else "Gagal cek update: ${res.message}"
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val info = _uiState.value.availableUpdate ?: return
+        if (_uiState.value.isDownloadingUpdate) return
+
+        // If already downloaded & verified, jump straight to installer
+        val cached = _uiState.value.downloadedApkFile
+        if (cached != null && cached.exists()) {
+            launchInstallerWithMessage(cached)
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isDownloadingUpdate = true,
+                    updateDownloadProgress = 0f,
+                    updateStatusMessage = "Mengunduh v${info.latestVersion}..."
+                )
+            }
+            val result = appUpdateManager.downloadAndVerifyApk(info) { progress ->
+                _uiState.update { it.copy(updateDownloadProgress = progress) }
+            }
+            result.onSuccess { apkFile ->
+                _uiState.update {
+                    it.copy(
+                        isDownloadingUpdate = false,
+                        updateDownloadProgress = 1f,
+                        downloadedApkFile = apkFile
+                    )
+                }
+                launchInstallerWithMessage(apkFile)
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isDownloadingUpdate = false,
+                        updateStatusMessage = err.message ?: "Gagal mengunduh update"
+                    )
+                }
+            }
+        }
+    }
+
+    private fun launchInstallerWithMessage(apkFile: File) {
+        val launched = runCatching { appUpdateManager.launchApkInstaller(apkFile) }.getOrDefault(false)
+        _uiState.update {
+            it.copy(
+                updateStatusMessage = if (launched) {
+                    "APK terverifikasi SHA-256. Ketuk 'Update' pada dialog Android."
+                } else {
+                    "Aktifkan izin 'Install unknown apps' di Pengaturan, lalu kembali dan ketuk 'Pasang Update'."
+                }
+            )
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        if (_uiState.value.isDownloadingUpdate) return
+        _uiState.update { it.copy(showUpdateDialog = false) }
     }
 
     private fun observeFavorites() {

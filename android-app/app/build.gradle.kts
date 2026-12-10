@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -5,6 +7,23 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
 }
+
+// Load 4-level version (MAJOR.MINOR.PATCH.HOTFIX) from android-app/version.properties
+val versionProps = Properties().apply {
+    val propsFile = rootProject.file("version.properties")
+    if (propsFile.exists()) {
+        propsFile.inputStream().use { load(it) }
+    }
+}
+val vMajor = versionProps.getProperty("VERSION_MAJOR", "1").trim().toInt()
+val vMinor = versionProps.getProperty("VERSION_MINOR", "0").trim().toInt()
+val vPatch = versionProps.getProperty("VERSION_PATCH", "0").trim().toInt()
+val vHotfix = versionProps.getProperty("VERSION_HOTFIX", "0").trim().toInt()
+
+val computedVersionName = (project.findProperty("appVersionName") as? String)?.takeIf { it.isNotBlank() }
+    ?: "$vMajor.$vMinor.$vPatch.$vHotfix"
+val computedVersionCode = (project.findProperty("appVersionCode") as? String)?.toIntOrNull()
+    ?: (vMajor * 1_000_000 + vMinor * 10_000 + vPatch * 100 + vHotfix)
 
 android {
     namespace = "com.spyderwatch.bandung"
@@ -14,8 +33,8 @@ android {
         applicationId = "com.spyderwatch.bandung"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = computedVersionCode
+        versionName = computedVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
